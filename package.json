@@ -1,0 +1,21 @@
+{
+  "name": "wechat-md-studio",
+  "version": "1.0.0",
+  "type": "module",
+  "description": "Aesthetic & Highly Customizable WeChat Markdown Editor",
+  "scripts": {
+    "dev": "vite --port 5188",
+    "build": "vite build --base=./",
+    "preview": "vite preview",
+    "test": "node --test"
+  },
+  "dependencies": {
+    "highlight.js": "^11.10.0",
+    "katex": "^0.19.1",
+    "marked": "^15.0.0",
+    "modern-screenshot": "^4.7.0"
+  },
+  "devDependencies": {
+    "vite": "^6.0.0"
+  }
+}

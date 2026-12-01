@@ -1,0 +1,540 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>墨韵 · 微信 Markdown 排版工作室 | WeChat Markdown Studio</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet" />
+</head>
+<body>
+  <div id="app-shell" class="app-shell mode-split drawer-closed">
+    <header class="top-navbar">
+      <div class="brand-group">
+        <button type="button" id="btn-toggle-sidebar" class="sidebar-trigger-btn" aria-label="文稿与大纲" aria-controls="doc-outline-sidebar" aria-expanded="false" title="文稿与大纲">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <rect x="3" y="3" width="18" height="18" rx="2"/>
+            <line x1="9" y1="3" x2="9" y2="21"/>
+          </svg>
+        </button>
+        <div class="brand-logo" aria-hidden="true">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
+            <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
+            <path d="M2 2l7.586 7.586"></path>
+            <circle cx="11" cy="11" r="2"></circle>
+          </svg>
+        </div>
+        <div class="brand-titles">
+          <span class="brand-name">墨韵<span class="brand-subtitle">公众号排版工作台</span></span>
+        </div>
+      </div>
+
+      <div class="center-controls">
+        <div class="view-mode-switcher" role="group" aria-label="工作区">
+          <button type="button" id="btn-view-split" class="view-tab active" aria-pressed="true">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+            <span>写作</span>
+          </button>
+          <button type="button" id="btn-toggle-style-drawer" class="view-tab" aria-controls="style-drawer" aria-pressed="false">
+            <span>排版</span>
+          </button>
+          <button type="button" id="btn-view-preview" class="view-tab" aria-pressed="false">
+            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <span>预览</span>
+          </button>
+        </div>
+
+      </div>
+
+      <div class="top-right-actions">
+        <button type="button" id="btn-copy-wechat" class="top-action-btn" title="复制带样式的文章">
+          <span>复制排版</span>
+        </button>
+        <button type="button" id="btn-publish-modal" class="top-action-btn" title="导出文章或样式">
+          <span>导出</span>
+        </button>
+
+      </div>
+    </header>
+    <div id="build-update" class="build-update" hidden>
+      <span role="status">墨韵已有新版</span>
+      <button type="button" id="btn-reload-build" class="proof-compare">更新页面</button>
+    </div>
+
+    <!-- Main Workspace Area -->
+    <main class="workspace-grid">
+      <!-- Collapsible Left Navigation Sidebar: Multi-Document Drafts & Live TOC Outline -->
+      <div id="workspace-scrim" class="workspace-scrim hidden"></div>
+      <aside id="doc-outline-sidebar" class="doc-outline-sidebar hidden" aria-label="文稿与大纲">
+        <div class="pane-head sheet-head"><span class="pane-title">文稿与大纲</span><button type="button" class="panel-close" data-close-panel aria-label="关闭文稿与大纲">×</button></div>
+        <div class="sidebar-section">
+          <div class="sidebar-head">
+            <span>文稿库</span>
+            <button type="button" id="btn-new-doc" class="mini-action-btn" title="新建空白文稿">+ 新建</button>
+          </div>
+          <div id="doc-list-container" class="doc-list-container"></div>
+        </div>
+        <div class="sidebar-section flex-1">
+          <div class="sidebar-head">
+            <span>文章目录大纲</span>
+            <span id="toc-count-badge" class="toc-count-badge">0</span>
+          </div>
+          <div id="toc-list-container" class="toc-list-container"></div>
+        </div>
+      </aside>
+
+      <!-- Left Pane: Markdown Editor + Quick Insert Toolbar -->
+      <section id="editor-pane" class="editor-pane" aria-label="Markdown 编辑器">
+        <div class="pane-head editor-head"><div class="editor-identity"><span class="pane-label">MARKDOWN</span><h1 id="active-doc-title" class="pane-title"></h1></div><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
+        <input type="file" id="file-import-input" accept=".md,.markdown,.txt,.org" hidden />
+        <div class="editor-toolbar" role="group" aria-label="Markdown 写作工具">
+          <div class="toolbar-left">
+            <button type="button" data-md="bold" class="md-tool-btn" aria-label="加粗" title="加粗"><strong>B</strong></button>
+            <button type="button" data-md="italic" class="md-tool-btn" aria-label="斜体" title="斜体"><em>I</em></button>
+            <button type="button" data-md="highlight" class="md-tool-btn" title="荧光高亮 (==文字==)">高亮</button>
+            <button type="button" data-md="h2" class="md-tool-btn" aria-label="二级标题" title="二级标题">H2</button>
+            <button type="button" data-md="h3" class="md-tool-btn" aria-label="三级标题" title="三级标题">H3</button>
+            <span class="toolbar-divider" aria-hidden="true"></span>
+          </div>
+          <details id="editor-more" class="editor-more">
+            <summary>插入 <span aria-hidden="true">⌄</span></summary>
+            <div class="editor-more-options">
+            <button type="button" data-md="callout" class="md-tool-btn" title="插入微信高颜值提示卡 ([!TIP])">提示卡</button>
+            <button type="button" data-md="quote" class="md-tool-btn" title="插入引用">引用</button>
+            <button type="button" data-md="codeblock" class="md-tool-btn" title="插入代码块">代码块</button>
+            <button type="button" data-md="math" class="md-tool-btn" title="插入 LaTeX 数学公式">公式</button>
+            <button type="button" data-md="task" class="md-tool-btn" title="插入核验任务清单">清单</button>
+            <button type="button" data-md="table" class="md-tool-btn" title="插入表格">表格</button>
+            <button type="button" data-md="hr" class="md-tool-btn" title="分割线">分割线</button>
+              <button type="button" id="btn-pangu-format" class="md-tool-btn" title="调整中英文与数字之间的空格">中英空格</button>
+            </div>
+          </details>
+        </div>
+        <div class="editor-textarea-wrap">
+          <textarea
+            id="md-editor-input"
+            class="md-editor-textarea"
+            spellcheck="false"
+            aria-label="Markdown 正文"
+            placeholder="在此输入或粘贴 Markdown 内容..."
+          ></textarea>
+        </div>
+        <footer class="editor-status"><span id="doc-save-status"></span><span id="doc-stats-pill" class="doc-stats-pill"></span></footer>
+      </section>
+
+      <!-- Center Pane: WeChat Live Preview Canvas -->
+      <section id="preview-pane" class="preview-pane" aria-label="文章预览">
+        <div class="pane-head preview-head">
+          <div class="preview-identity"><span class="pane-title">文章预览</span><span id="preview-dimensions"></span></div>
+          <div class="preview-controls">
+        <div class="device-width-switcher" role="group" aria-label="预览画布宽度">
+          <button type="button" data-width="mobile" class="device-btn active" title="最大 420 px">手机</button>
+          <button type="button" data-width="plus" class="device-btn" title="最大 540 px">宽屏</button>
+          <button type="button" data-width="pc" class="device-btn" title="最大 677 px">桌面</button>
+        </div>
+
+        <div class="env-sim-switcher" role="group" aria-label="仿真环境">
+          <button type="button" id="btn-sim-chrome" class="device-btn" title="模拟微信公众号原生顶栏与底部互动栏">微信界面</button>
+          <button type="button" id="btn-sim-dark" class="device-btn" title="预览微信深色模式下的文章对比度">深色</button>
+        </div>
+            <div class="preview-zoom" role="group" aria-label="校样缩放">
+              <button type="button" id="btn-zoom-out" class="device-btn" aria-label="缩小校样" title="缩小校样（−）">−</button>
+              <button type="button" id="btn-zoom-reset" class="device-btn zoom-value" aria-label="恢复 100% 缩放" title="恢复 100%（0）">100%</button>
+              <button type="button" id="btn-zoom-in" class="device-btn" aria-label="放大校样" title="放大校样（+）">+</button>
+              <button type="button" id="btn-zoom-fit" class="device-btn zoom-fit" aria-label="适应宽度" aria-pressed="false" title="适应校样区域的宽度">适宽</button>
+              <span id="preview-zoom-status" class="sr-only" role="status"></span>
+            </div>
+          </div>
+        </div>
+        <div id="proof-info" class="proof-info" hidden>
+          <span id="proof-version" role="status">当前校样</span>
+          <span id="proof-type"></span>
+        </div>
+        <div id="preview-scroll-container" class="preview-scroll-container" tabindex="0" role="region" aria-label="排版画布">
+          <div id="preview-zoom-stage" class="preview-zoom-stage">
+            <div id="wechat-canvas-card" class="wechat-canvas-card width-mobile">
+              <!-- Optional Simulated WeChat Official Account Phone Top Chrome -->
+              <div id="wechat-sim-header" class="wechat-sim-header hidden">
+                <div class="sim-status-bar">
+                  <span>09:41</span>
+                  <div class="sim-status-icons">5G · 100%</div>
+                </div>
+                <div class="sim-nav-bar">
+                  <span class="sim-back">‹ 微信</span>
+                  <span class="sim-title">公众号文章</span>
+                  <span class="sim-dots">···</span>
+                </div>
+              </div>
+
+              <!-- Rendered inline-styled WeChat HTML goes here -->
+              <div id="wechat-preview-content" class="wechat-preview-content"></div>
+
+              <!-- Optional Simulated WeChat Official Account Bottom Engagement Bar -->
+              <div id="wechat-sim-footer" class="wechat-sim-footer hidden">
+                <div class="sim-read-stats">阅读</div>
+                <div class="sim-engagement-btns">
+                  <span>赞</span>
+                  <span>在看</span>
+                  <span>分享</span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <button type="button" id="btn-scroll-top" class="floating-up-btn hidden" title="回到顶部" aria-label="回到顶部">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <line x1="12" y1="19" x2="12" y2="5"></line>
+            <polyline points="5 12 12 5 19 12"></polyline>
+          </svg>
+        </button>
+      </section>
+
+      <!-- Right Pane: High-Customization Style Studio Panel (MECE 4-Category Architecture) -->
+      <aside id="style-drawer" class="style-drawer" aria-label="文章样式">
+        <div class="pane-head sheet-head">
+          <span class="pane-title">文章样式</span>
+          <div class="inspector-actions">
+            <button type="button" id="btn-compare-style" class="proof-compare" aria-pressed="false" title="查看本次排版开始时的样式" disabled>对照原样</button>
+            <button type="button" class="panel-close" data-close-panel aria-label="关闭文章样式">×</button>
+          </div>
+        </div>
+        <div class="style-category-bar" role="group" aria-label="样式设置分类">
+          <button type="button" data-style-tab="all" class="style-cat-tab">全部</button>
+          <button type="button" data-style-tab="basic" class="style-cat-tab active">排版</button>
+          <button type="button" data-style-tab="component" class="style-cat-tab">组件</button>
+          <button type="button" data-style-tab="brand" class="style-cat-tab">名片</button>
+          <button type="button" data-style-tab="advanced" class="style-cat-tab">自定义</button>
+        </div>
+
+        <div class="article-proportion">
+          <label for="select-article-scale">全文缩放</label>
+          <span class="select-wrap">
+            <select id="select-article-scale" aria-describedby="article-scale-hint">
+              <option value="80">80%</option><option value="90">90%</option>
+              <option value="100" selected>100%</option><option value="110">110%</option>
+              <option value="120">120%</option><option value="130">130%</option>
+              <option value="140">140%</option><option value="150">150%</option>
+            </select>
+          </span>
+          <span id="article-scale-hint">随复制与导出</span>
+        </div>
+
+        <div class="style-drawer-scroll">
+          <!-- ================= [Category: basic] 全局排版与色彩 ================= -->
+          <div class="style-cat-group" data-cat-group="basic">
+            <!-- 1. 主题 (Theme) -->
+            <div class="style-section">
+              <div class="style-label-row">
+                <span class="style-label">主题</span>
+                <button type="button" id="btn-reset-style" class="text-link-btn" title="重置为当前主题默认样式">重置默认</button>
+              </div>
+              <div id="ctrl-theme-main" class="seg-grid cols-3"></div>
+              <button type="button" id="btn-explore-themes" aria-controls="gallery-themes-box" aria-expanded="false" class="explore-themes-trigger">
+                <span>更多主题</span>
+              </button>
+              <div id="gallery-themes-box" class="gallery-themes-box hidden">
+                <div id="ctrl-theme-gallery" class="seg-grid cols-5"></div>
+              </div>
+              <p id="theme-subtitle-hint" class="theme-subtitle-hint"></p>
+            </div>
+
+            <div class="style-section">
+              <div class="style-label-row">
+                <span class="style-label">默认字体</span>
+                <button type="button" id="btn-reset-comp-fonts" class="text-link-btn">重置字体覆盖</button>
+              </div>
+              <div id="ctrl-font-family" class="seg-grid cols-4"></div>
+              <label class="component-field"><span>正文与列表字体</span><span class="select-wrap"><select data-comp-font-select="body"></select></span></label>
+              <label class="component-field"><span>图注与脚注字体</span><span class="select-wrap"><select data-comp-font-select="caption"></select></span></label>
+              <details class="local-font">
+                <summary>正文使用本机字体</summary>
+                <input type="text" id="input-custom-body-font" placeholder="例如：霞鹜文楷" aria-label="自定义正文字体" />
+              </details>
+            </div>
+
+            <!-- 3. 字号 (Font Size) -->
+            <div class="style-section">
+              <div class="style-label">字号</div>
+              <div id="ctrl-font-size" class="seg-grid cols-5"></div>
+            </div>
+
+            <!-- 4. 行距 (Line Height) -->
+            <div class="style-section">
+              <div class="style-label">行距</div>
+              <div id="ctrl-line-height" class="seg-grid cols-5"></div>
+            </div>
+
+            <!-- 5. 段间距 (Paragraph Spacing) -->
+            <div class="style-section">
+              <div class="style-label">段间距</div>
+              <div id="ctrl-para-spacing" class="seg-grid cols-5"></div>
+            </div>
+
+            <div class="style-section">
+              <fieldset class="component-field"><legend>字间距</legend><div id="ctrl-letter-spacing" class="seg-grid cols-4"></div></fieldset>
+              <div class="toggle-chips-grid"><button type="button" id="toggle-justify" class="chip-toggle active">两端对齐</button><button type="button" id="toggle-indent" class="chip-toggle">首行缩进 2 字</button><button type="button" id="toggle-hide-org-toc" class="chip-toggle" title="一键隐藏文首 Org-mode 自动生成的锚点目录列表">隐藏文首锚点目录</button></div>
+            </div>
+
+            <!-- 8. 主题色 (Theme Color Swatches) -->
+            <div class="style-section">
+              <div class="style-label">主题色</div>
+              <div id="ctrl-color-swatches" class="seg-grid cols-3 swatch-grid"></div>
+            </div>
+
+            <!-- 9. 自定义色 (Custom Color Picker) -->
+            <div class="style-section">
+              <div class="style-label">自定义色</div>
+              <div class="custom-color-row">
+                <label class="color-well-wrap" for="input-custom-color" title="点击选择任意自定义主题色">
+                  <input type="color" id="input-custom-color" value="#232629" />
+                  <span id="custom-color-preview" class="color-well-swatch" style="background-color: #232629;"></span>
+                </label>
+                <input type="text" id="input-custom-hex" class="custom-hex-input" value="#232629" maxlength="7" aria-label="十六进制颜色值" />
+              </div>
+            </div>
+          </div>
+
+          <div class="style-cat-group hidden" data-cat-group="component">
+            <div class="component-directory">
+              <div class="component-tools">
+                <button type="button" id="btn-component-specimen" class="proof-compare" aria-pressed="false">查看组件样张</button>
+                <button type="button" id="btn-locate-component" class="proof-compare">定位文稿</button>
+                <button type="button" id="btn-revert-component" class="text-link-btn" title="恢复进入排版时的这个组件样式" disabled>还原本组件</button>
+              </div>
+              <label class="component-picker component-field">
+                <span>组件</span>
+                <span class="select-wrap"><select id="select-component"></select></span>
+              </label>
+              <div class="component-nav" role="group" aria-label="文章组件">
+              <button type="button" class="component-nav-button" data-component="heading" aria-controls="component-heading" aria-pressed="true">标题</button>
+              <button type="button" class="component-nav-button" data-component="list" aria-controls="component-list" aria-pressed="false">列表</button>
+              <button type="button" class="component-nav-button" data-component="quote" aria-controls="component-quote" aria-pressed="false">引用与提示卡</button>
+              <button type="button" class="component-nav-button" data-component="image" aria-controls="component-image" aria-pressed="false">图片与图注</button>
+              <button type="button" class="component-nav-button" data-component="table" aria-controls="component-table" aria-pressed="false">表格</button>
+              <button type="button" class="component-nav-button" data-component="code" aria-controls="component-code" aria-pressed="false">代码</button>
+              <button type="button" class="component-nav-button" data-component="math" aria-controls="component-math" aria-pressed="false">公式</button>
+              <button type="button" class="component-nav-button" data-component="link" aria-controls="component-link" aria-pressed="false">链接与脚注</button>
+              <button type="button" class="component-nav-button" data-component="divider" aria-controls="component-divider" aria-pressed="false">分割线</button>
+              </div>
+            </div>
+            <div id="component-occurrences" role="group" aria-label="文稿里的组件位置" hidden>
+              <button type="button" id="btn-component-previous" class="proof-compare" aria-label="上一处组件">‹</button>
+              <span id="component-position" role="status"></span>
+              <button type="button" id="btn-component-next" class="proof-compare" aria-label="下一处组件">›</button>
+            </div>
+            <section class="component-settings" id="component-heading" data-component-panel="heading" aria-labelledby="component-title-heading">
+              <h3 id="component-title-heading">标题</h3>
+              <div class="component-field-pair">
+                <label class="component-field"><span>层级</span><span class="select-wrap"><select id="select-heading-level">
+                  <option value="h1">H1</option><option value="h2" selected>H2</option><option value="h3">H3</option><option value="h4">H4</option>
+                </select></span></label>
+                <label class="component-field"><span>样式</span><span class="select-wrap"><select id="select-heading-variant"></select></span></label>
+              </div>
+              <label class="component-field"><span>标题字体</span><span class="select-wrap"><select data-comp-font-select="heading"></select></span></label>
+              <label class="component-field"><span>标题留白</span><span class="select-wrap"><select data-component-option="headingRhythm"></select></span></label>
+              <details class="local-font"><summary>本机字体名称</summary><input type="text" id="input-custom-heading-font" placeholder="例如：霞鹜文楷" aria-label="自定义标题字体" /></details>
+            </section>
+            <section class="component-settings" id="component-list" data-component-panel="list" aria-labelledby="component-title-list" hidden>
+              <h3 id="component-title-list">列表</h3>
+              <label class="component-field"><span>无序列表标记</span><span class="select-wrap"><select data-component-option="unorderedMarker"></select></span></label>
+              <label class="component-field"><span>有序列表编号</span><span class="select-wrap"><select data-component-option="orderedMarker"></select></span></label>
+              <label class="component-field"><span>列表项间距</span><span class="select-wrap"><select data-component-option="listDensity"></select></span></label>
+            </section>
+            <section class="component-settings" id="component-quote" data-component-panel="quote" aria-labelledby="component-title-quote" hidden>
+              <h3 id="component-title-quote">引用与提示卡</h3>
+              <label class="component-field"><span>引用与提示卡字体</span><span class="select-wrap"><select data-comp-font-select="quote"></select></span></label>
+              <fieldset class="component-field"><legend>引用背景</legend><div id="ctrl-quote-bg" class="seg-grid cols-3"></div></fieldset>
+              <label class="component-field"><span>引用左线</span><span class="select-wrap"><select data-component-option="quoteEdge"></select></span></label>
+              <fieldset class="component-field"><legend>提示卡样式</legend><div id="ctrl-callout-style" class="seg-grid cols-3"></div></fieldset>
+            </section>
+            <section class="component-settings" id="component-image" data-component-panel="image" aria-labelledby="component-title-image" hidden>
+              <h3 id="component-title-image">图片与图注</h3>
+              <fieldset class="component-field"><legend>画框</legend><div id="ctrl-image-style" class="seg-grid cols-3"></div></fieldset>
+              <label class="component-field"><span>图片宽度</span><span class="select-wrap"><select data-component-option="imageWidth"></select></span></label>
+              <label class="component-field"><span>图片位置</span><span class="select-wrap"><select data-component-option="imageAlign"></select></span></label>
+              <div class="toggle-chips-grid"><button type="button" id="toggle-img-caption" class="chip-toggle active">显示图注</button></div>
+              <label class="component-field"><span>图注对齐</span><span class="select-wrap"><select data-component-option="captionAlign"></select></span></label>
+            </section>
+            <section class="component-settings" id="component-table" data-component-panel="table" aria-labelledby="component-title-table" hidden>
+              <h3 id="component-title-table">表格</h3>
+              <fieldset class="component-field"><legend>表格样式</legend><div id="ctrl-table-style" class="seg-grid cols-4"></div></fieldset>
+              <label class="component-field"><span>表格字体</span><span class="select-wrap"><select data-comp-font-select="table"></select></span></label>
+              <label class="component-field"><span>单元格留白</span><span class="select-wrap"><select data-component-option="tableDensity"></select></span></label>
+              <label class="component-field"><span>列宽与换行</span><span class="select-wrap"><select data-component-option="tableLayout"></select></span></label>
+            </section>
+            <section class="component-settings" id="component-code" data-component-panel="code" aria-labelledby="component-title-code" hidden>
+              <h3 id="component-title-code">代码</h3>
+              <label class="component-field"><span>高亮主题</span><span class="select-wrap"><select id="select-code-theme"></select></span></label>
+              <label class="component-field"><span>代码字体</span><span class="select-wrap"><select data-comp-font-select="code"></select></span></label>
+              <label class="component-field"><span>代码块换行</span><span class="select-wrap"><select data-component-option="codeWordWrap"></select></span></label>
+              <label class="component-field"><span>代码块字号</span><span class="select-wrap"><select data-component-option="codeTextSize"></select></span></label>
+              <div class="toggle-chips-grid"><button type="button" id="toggle-mac-code" class="chip-toggle active">窗口装饰</button><button type="button" id="toggle-line-numbers" class="chip-toggle">代码行号</button></div>
+            </section>
+            <section class="component-settings" id="component-math" data-component-panel="math" aria-labelledby="component-title-math" hidden>
+              <h3 id="component-title-math">公式</h3>
+              <label class="component-field"><span>块级公式对齐</span><span class="select-wrap"><select data-component-option="mathAlign"></select></span></label>
+              <label class="component-field"><span>块级公式大小</span><span class="select-wrap"><select data-component-option="mathScale"></select></span></label>
+              <label class="component-field"><span>块级公式底框</span><span class="select-wrap"><select data-component-option="mathFrame"></select></span></label>
+            </section>
+            <section class="component-settings" id="component-link" data-component-panel="link" aria-labelledby="component-title-link" hidden>
+              <h3 id="component-title-link">链接与脚注</h3>
+              <fieldset class="component-field"><legend>链接色</legend><div id="ctrl-link-color" class="seg-grid cols-3"></div></fieldset>
+              <label class="component-field"><span>链接标记</span><span class="select-wrap"><select data-component-option="linkDecoration"></select></span></label>
+              <div class="toggle-chips-grid"><button type="button" id="toggle-footnotes" class="chip-toggle">外链转为脚注</button></div>
+            </section>
+            <section class="component-settings" id="component-divider" data-component-panel="divider" aria-labelledby="component-title-divider" hidden>
+              <h3 id="component-title-divider">分割线</h3>
+              <fieldset class="component-field"><legend>分割线样式</legend><div id="ctrl-hr-style" class="seg-grid cols-4"></div></fieldset>
+              <label class="component-field"><span>分割线宽度</span><span class="select-wrap"><select data-component-option="dividerWidth"></select></span></label>
+            </section>
+          </div>
+
+          <!-- ================= [Category: brand] 公众号头尾品牌名片 ================= -->
+          <div class="style-cat-group hidden" data-cat-group="brand">
+            <div class="style-section">
+              <div class="style-label-row">
+                <span class="style-label">头尾名片专属字体</span>
+              </div>
+              <div class="select-wrap full-width">
+                <select data-comp-font-select="brand" aria-label="选择头尾品牌名片专属字体"></select>
+              </div>
+            </div>
+            <div class="style-section brand-card-box">
+              <div class="style-label-row">
+                <span class="style-label">文首原创导读栏</span>
+                <button type="button" id="toggle-header-card" class="chip-toggle">开启文首栏</button>
+              </div>
+              <div id="header-card-fields" class="brand-fields-grid hidden">
+                <div class="field-item">
+                  <label>栏目标签</label>
+                  <input type="text" id="input-header-tag" value="原创 · 深度专栏" />
+                </div>
+                <div class="field-item">
+                  <label>作者署名</label>
+                  <input type="text" id="input-header-author" value="墨韵实验室" />
+                </div>
+                <div class="field-item">
+                  <label>公众号名</label>
+                  <input type="text" id="input-header-account" value="WeChat Studio" />
+                </div>
+              </div>
+            </div>
+
+            <div class="style-section brand-card-box">
+              <div class="style-label-row">
+                <span class="style-label">文末专栏名片与关注尾卡</span>
+                <button type="button" id="toggle-footer-card" class="chip-toggle">开启文末卡</button>
+              </div>
+              <div id="footer-card-fields" class="brand-fields-grid hidden">
+                <div id="ctrl-footer-style" class="seg-grid cols-3" style="margin-bottom: 8px;"></div>
+                <div class="field-item full">
+                  <label>专栏主标题</label>
+                  <input type="text" id="input-footer-title" value="墨韵 · 数字化排版美学实验室" />
+                </div>
+                <div class="field-item full">
+                  <label>专栏简介</label>
+                  <input type="text" id="input-footer-desc" value="专注高审美技术写作、数据工程与设计系统研究。欢迎星标公众号，不错过每一篇深度长文。" />
+                </div>
+                <div class="field-item full">
+                  <label>互动引导语</label>
+                  <input type="text" id="input-footer-cta" value="点个「在看」与「赞」，分享给同行朋友" />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ================= [Category: advanced] 自定义主题库与 CSS ================= -->
+          <div class="style-cat-group hidden" data-cat-group="advanced">
+            <div class="style-section">
+              <div class="style-label">新文稿默认样式</div>
+              <div class="toggle-chips-grid">
+                <button type="button" id="btn-set-default-style" class="chip-toggle">将当前样式设为默认</button>
+                <button type="button" id="btn-apply-default-style" class="chip-toggle">应用默认到当前文稿</button>
+              </div>
+            </div>
+
+            <div class="style-section">
+              <div class="style-label-row">
+                <span class="style-label">我的收藏方案库</span>
+                <button type="button" id="btn-save-user-preset" class="text-link-btn">+ 保存当前配色方案</button>
+              </div>
+              <div id="user-presets-list" class="user-presets-list"></div>
+            </div>
+
+            <div class="style-section">
+              <div class="style-label-row">
+                <span class="style-label">自定义 CSS 注入</span>
+                <div class="preset-io-btns">
+                  <button type="button" id="btn-export-config" class="text-link-btn" title="导出当前全套样式 JSON">导出配置</button>
+                  <button type="button" id="btn-import-config" class="text-link-btn" title="导入样式 JSON">导入</button>
+                  <input type="file" id="config-import-input" accept=".json" class="sr-only" />
+                </div>
+              </div>
+              <textarea
+                id="custom-css-input" aria-label="自定义 CSS"
+                class="custom-css-textarea"
+                rows="4"
+                spellcheck="false"
+                placeholder="/* 可选：针对 #wechat-article-root 编写自定义 CSS，如 h2 { letter-spacing: 2px; } */"
+              ></textarea>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <!-- Publish / Export Modal (Includes Long-Image Poster Generator) -->
+    <dialog id="publish-modal" class="modal-backdrop" aria-labelledby="modal-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h2 id="modal-title">导出文章</h2>
+          <button type="button" id="btn-close-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+        </div>
+        <div class="modal-body">
+          <div class="delivery-document">
+            <strong id="delivery-title"></strong>
+            <span id="delivery-meta"></span>
+          </div>
+          <div class="delivery-copy">
+            <button type="button" id="modal-btn-copy-rich" class="modal-action-card primary">
+              <strong>复制公众号排版</strong>
+              <span>复制正文及样式，供公众号后台粘贴</span>
+            </button>
+            <button type="button" id="modal-btn-copy-html" class="text-link-btn">复制 HTML 源码</button>
+          </div>
+          <div class="delivery-files">
+            <h3>下载文件</h3>
+            <button type="button" id="modal-btn-export-poster" class="delivery-file">
+              <span class="delivery-file-label"><strong>预览长图</strong><span id="delivery-poster-meta">保留当前预览外观</span></span>
+              <span class="delivery-format">PNG</span>
+            </button>
+            <button type="button" id="modal-btn-download-html" class="delivery-file">
+              <span class="delivery-file-label"><strong>独立网页</strong><span>内嵌图片和公式，支持离线阅读</span></span>
+              <span class="delivery-format">HTML</span>
+            </button>
+            <button type="button" id="modal-btn-download-md" class="delivery-file">
+              <span class="delivery-file-label"><strong>Markdown 原稿</strong><span>保留可编辑源文稿</span></span>
+              <span class="delivery-format">MD</span>
+            </button>
+            <button type="button" id="modal-btn-export-json" class="delivery-file">
+              <span class="delivery-file-label"><strong>样式配置</strong><span>可导回样式面板</span></span>
+              <span class="delivery-format">JSON</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </dialog>
+
+    <!-- Dynamic Custom CSS style tag applied to preview -->
+    <style id="user-custom-css-tag"></style>
+
+    <!-- Toast Notification -->
+    <div id="toast-root" class="toast-root" aria-live="polite"></div>
+  </div>
+
+  <script type="module" src="/src/main.js"></script>
+</body>
+</html>
