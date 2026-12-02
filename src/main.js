@@ -29,7 +29,7 @@ import {
 } from './themes.js';
 import { COMPONENT_SPECIMENS } from './componentSpecimens.js';
 import { DEFAULT_MARKDOWN, BUILTIN_TEMPLATES } from './defaultDoc.js';
-import { renderWeChatHtml, applyPanguSpacing, loadCodeHighlighter } from './wechatRenderer.js';
+import { renderWeChatHtml, applyPanguSpacing, loadCodeHighlighter, isWeChatArticleLink } from './wechatRenderer.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
 const STORAGE_KEY_ACTIVE_DOC = 'wechat_md_studio_active_doc_v2';
@@ -278,6 +278,7 @@ const dom = {
   publishModal: document.getElementById('publish-modal'),
   btnCloseModal: document.getElementById('btn-close-modal'),
   modalBtnCopyRich: document.getElementById('modal-btn-copy-rich'),
+  modalBtnCopyNativeCode: document.getElementById('modal-btn-copy-native-code'),
   modalBtnExportPoster: document.getElementById('modal-btn-export-poster'),
   modalBtnCopyHtml: document.getElementById('modal-btn-copy-html'),
   modalBtnDownloadMd: document.getElementById('modal-btn-download-md'),
@@ -807,7 +808,37 @@ function renderPreview() {
 
 // ============================================================================
 // Inline the article for pasting into the official account editor.
-function buildWeChatCompatibleDomClone(sourceRootEl) {
+function useWeChatCodeSnippets(article) {
+  for (const card of article.querySelectorAll('.wechat-code-card')) {
+    const copyButton = card.querySelector('.code-copy-btn');
+    if (!copyButton) continue;
+
+    const rawCode = decodeURIComponent(copyButton.dataset.rawCode);
+    const label = copyButton.dataset.codeLanguage || '';
+    const language = /^[a-z][a-z\d-]*$/.test(label) ? label : 'text';
+    const snippet = document.createElement('section');
+    snippet.className = 'code-snippet__js code-snippet__fix';
+    snippet.dataset.lang = language;
+    const pre = document.createElement('pre');
+    pre.className = 'code-snippet__js code-snippet code-snippet_nowrap';
+    pre.dataset.lang = language;
+    pre.style.cssText = 'white-space: pre; overflow-x: auto; padding: 12px; background-color: #F6F8FA; color: #24292F; font-size: 13px; line-height: 1.6;';
+    // WeChat treats adjacent code elements as separate rows and merges rows
+    // when there are text nodes containing newlines between them.
+    for (const line of rawCode.split('\n')) {
+      const code = document.createElement('code');
+      const text = document.createElement('span');
+      text.setAttribute('leaf', '');
+      text.textContent = line.replace(/^ +/, (indent) => '\u00A0'.repeat(indent.length)) || '\u00A0';
+      code.append(text);
+      pre.append(code);
+    }
+    snippet.append(pre);
+    card.replaceWith(snippet);
+  }
+}
+
+function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}) {
   const clone = sourceRootEl.cloneNode(true);
 
   // Copy the computed presentation before removing preview controls.
@@ -868,7 +899,9 @@ function buildWeChatCompatibleDomClone(sourceRootEl) {
     }
   }
 
-  // 1. Remove UI-only elements (like per-block "复制" buttons) so they don't appear in WeChat articles
+  if (nativeCode) useWeChatCodeSnippets(clone);
+
+  // 1. Remove UI-only elements (like per-block pure-CSS hover "复制" buttons) so they don't appear in WeChat articles
   clone.querySelectorAll('[data-wechat-strip="true"]').forEach((el) => {
     el.remove();
   });
@@ -878,65 +911,105 @@ function buildWeChatCompatibleDomClone(sourceRootEl) {
     el.remove();
   });
 
-  // 4. Convert Mac code block headers from flex into WeChat-bulletproof <table> layout
-  //    (WeChat Official Account editor frequently strips `display: flex; justify-content: space-between`,
-  //    causing Mac traffic lights and language tags to stack vertically!)
-  clone.querySelectorAll('.wechat-code-card').forEach((card) => {
-    const headerSection = card.firstElementChild;
-    if (headerSection && headerSection.tagName === 'SECTION') {
-      const subSections = headerSection.querySelectorAll(':scope > section');
-      if (subSections.length === 2) {
-        const leftDotsHtml = subSections[0].innerHTML;
-        const rightLangHtml = subSections[1].innerHTML;
-        const bg = headerSection.style.backgroundColor || '#23241F';
-        const tblHeader = document.createElement('table');
-        tblHeader.setAttribute(
-          'style',
-          `width: 100%; border-collapse: collapse; border: none; margin: 0; background-color: ${bg}; border-radius: 10px 10px 0 0;`
-        );
-        tblHeader.innerHTML = `<tbody><tr style="border: none; background: transparent;"><td style="padding: 10px 0 4px 14px; text-align: left; border: none; vertical-align: middle; line-height: 1;">${leftDotsHtml}</td><td style="padding: 10px 14px 4px 0; text-align: right; border: none; vertical-align: middle; line-height: 1;">${rightLangHtml}</td></tr></tbody>`;
-        headerSection.replaceWith(tblHeader);
-      }
-    }
+  // 3. Battle-tested doocs/md WeChat structure fixes:
+  //    (a) Flatten nested `li > ul, li > ol` so WeChat UEditor preserves nested list structure
+  clone.querySelectorAll('li > ul, li > ol').forEach((nestedList) => {
+    nestedList.parentElement?.insertAdjacentElement('afterend', nestedList);
+  });
 
-    const pre = card.querySelector('pre');
-    if (!pre) return;
-
-    // Convert spaces in text nodes inside <pre> (outside of data-code-ascii-table) to \u00A0 (nbsp)
-    // so WeChat Official Account's HTML sanitizer never collapses leading indentation!
-    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT, null);
-    const textNodes = [];
-    while (walker.nextNode()) {
-      textNodes.push(walker.currentNode);
+  //    (b) Replace `<blockquote>` with `<section>` keeping all inline styles so WeChat doesn't draw a duplicate gray rail
+  clone.querySelectorAll('blockquote').forEach((quote) => {
+    const section = document.createElement('section');
+    for (const attr of [...quote.attributes]) {
+      section.setAttribute(attr.name, attr.value);
     }
-    for (const tn of textNodes) {
-      tn.nodeValue = tn.nodeValue
-        .replace(/^[ ]+/gm, (m) => '\u00A0'.repeat(m.length))
-        .replace(/[ ]{2,}/g, (m) => '\u00A0'.repeat(m.length));
+    section.append(...quote.childNodes);
+    quote.replaceWith(section);
+  });
+
+  //    (c) Exempt tables and <pre> blocks from WeChat's mobile width shrink checker
+  clone.querySelectorAll('table').forEach((table) => {
+    table.setAttribute('data-ignore-width', '');
+    if (table.parentElement?.tagName === 'SECTION') {
+      table.parentElement.setAttribute('data-ignore-width', '');
     }
   });
 
-  // 5. Convert Header Metadata Bar ("原创 · 深度专栏") from flex to table layout for WeChat stability
-  const firstChild = clone.firstElementChild;
-  if (
-    firstChild &&
-    firstChild.tagName === 'SECTION' &&
-    firstChild.style.display === 'flex' &&
-    firstChild.children.length === 2
-  ) {
-    const leftHtml = firstChild.children[0].innerHTML;
-    const rightHtml = firstChild.children[1].outerHTML;
-    const bg = firstChild.style.backgroundColor;
-    const border = firstChild.style.border;
-    const font = firstChild.style.fontFamily;
-    const tblBar = document.createElement('table');
-    tblBar.setAttribute(
-      'style',
-      `width: 100%; border-collapse: collapse; margin: 0 0 22px 0; background-color: ${bg}; border: ${border}; border-radius: 8px; font-family: ${font};`
-    );
-    tblBar.innerHTML = `<tbody><tr style="border: none; background: transparent;"><td style="padding: 10px 8px 10px 14px; text-align: left; border: none; vertical-align: middle;">${leftHtml}</td><td style="padding: 10px 14px 10px 8px; text-align: right; border: none; vertical-align: middle; white-space: nowrap;">${rightHtml}</td></tr></tbody>`;
-    firstChild.replaceWith(tblBar);
-  }
+  // Keep the inline flex header and protect code indentation and line breaks.
+  clone.querySelectorAll('.wechat-code-card').forEach((card) => {
+    const pre = card.querySelector('pre');
+    if (!pre) return;
+    pre.setAttribute('data-ignore-width', '');
+    pre.style.setProperty('-webkit-user-select', 'text');
+    pre.style.userSelect = 'text';
+
+    const code = pre.querySelector('code');
+    const selectWholeBlock = code && !code.querySelector('[data-code-line-number], [data-code-ascii-table]');
+    if (selectWholeBlock) {
+      code.style.setProperty('-webkit-user-select', 'all');
+      code.style.userSelect = 'all';
+    }
+    const header = card.querySelector('.code-window-header');
+    if (header && !header.querySelector('.code-window-dots, .code-language')) header.remove();
+
+    // Keep original whitespace in selectable code so pasted source still parses.
+    // Preserve spacing with NBSP only in the existing display-oriented fallback.
+    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT, null);
+    const textNodes = [];
+    while (walker.nextNode()) {
+      const node = walker.currentNode;
+      if (node.parentElement?.closest('[data-code-ascii-table="true"]')) continue;
+      textNodes.push(node);
+    }
+    for (const tn of textNodes) {
+      if (!tn.parentNode) continue;
+      const original = tn.nodeValue || '';
+      const left = tn.previousSibling;
+      const right = tn.nextSibling;
+      // Keep same-color phrases such as PARTITION BY in one run so a
+      // whitespace-only node cannot be dropped between the highlighted words.
+      if (/^[ \t]+$/.test(original)
+        && left?.nodeName === 'SPAN' && right?.nodeName === 'SPAN'
+        && !left.hasAttribute('data-code-line-number') && !right.hasAttribute('data-code-line-number')) {
+        if (left.getAttribute('style') === right.getAttribute('style')) {
+          left.append(tn, ...right.childNodes);
+          right.remove();
+          continue;
+        }
+        if (selectWholeBlock && right.firstChild?.nodeType === Node.TEXT_NODE) {
+          right.firstChild.nodeValue = original + right.firstChild.nodeValue;
+          tn.remove();
+          continue;
+        }
+      }
+      const preserved = selectWholeBlock ? original : original
+        .replace(/\t/g, '    ')
+        .replace(/^[ ]+/gm, (m) => '\u00A0'.repeat(m.length))
+        .replace(/[ ]{2,}/g, (m) => '\u00A0'.repeat(m.length));
+
+      if (preserved.includes('\n')) {
+        const frag = document.createDocumentFragment();
+        const parts = preserved.split('\n');
+        parts.forEach((part, idx) => {
+          if (part) frag.appendChild(document.createTextNode(part));
+          if (idx < parts.length - 1) frag.appendChild(document.createElement('br'));
+        });
+        tn.replaceWith(frag);
+      } else {
+        tn.nodeValue = preserved;
+      }
+    }
+    pre.normalize();
+  });
+
+  // 5. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
+  //    so WeChat UEditor never swallows top/bottom section margins or backgrounds on paste
+  const createWeChatSpacer = () => {
+    const p = document.createElement('p');
+    p.style.cssText = 'font-size: 0; line-height: 0; margin: 0; padding: 0;';
+    p.innerHTML = '&nbsp;';
+    return p;
+  };
 
   const wrapper = document.createElement('section');
   wrapper.setAttribute('data-tool', 'WeChat Markdown Studio');
@@ -944,27 +1017,72 @@ function buildWeChatCompatibleDomClone(sourceRootEl) {
     'style',
     'margin: 0; padding: 4px 2px; background-color: #FFFFFF; color: #2B2F36; word-wrap: break-word; -webkit-font-smoothing: antialiased;'
   );
-  wrapper.appendChild(clone);
+  wrapper.append(createWeChatSpacer(), clone, createWeChatSpacer());
   return wrapper;
 }
 
-function buildPublishArticle() {
+function buildPublishArticle({ nativeCode = false } = {}) {
   const source = dom.previewContent.querySelector('#wechat-article-root');
   const darkPreview = dom.canvasCard.classList.contains('wechat-dark-sim');
   dom.canvasCard.classList.remove('wechat-dark-sim');
   try {
-    return buildWeChatCompatibleDomClone(source);
+    return buildWeChatCompatibleDomClone(source, { nativeCode });
   } finally {
     dom.canvasCard.classList.toggle('wechat-dark-sim', darkPreview);
   }
 }
 
-async function copyForWeChat() {
+function appendExternalLinkReferences(article) {
+  const references = new Map();
+  for (const link of article.querySelectorAll('a[href]')) {
+    const href = link.getAttribute('href');
+    if (!/^https?:\/\//i.test(href) || isWeChatArticleLink(href)) continue;
+    if (link.textContent.trim() === href) continue;
+
+    if (!references.has(href)) {
+      references.set(href, {
+        number: references.size + 1,
+        title: link.textContent.trim() || link.querySelector('img')?.alt || '',
+      });
+    }
+    const marker = document.createElement('sup');
+    marker.style.cssText = 'font-size: 0.75em; margin-left: 2px;';
+    marker.textContent = `[${references.get(href).number}]`;
+    link.after(marker);
+  }
+
+  if (!references.size) return;
+  const section = document.createElement('section');
+  section.style.cssText = 'margin-top: 24px; padding-top: 12px; border-top: 1px solid #E5E7EB;';
+  const heading = document.createElement('p');
+  heading.style.cssText = 'margin: 0 0 8px; font-weight: 600;';
+  heading.textContent = '参考链接';
+  section.append(heading);
+  for (const [href, { number, title }] of references) {
+    const item = document.createElement('p');
+    item.style.cssText = 'margin: 0 0 8px; font-size: 0.9em; line-height: 1.6; word-break: break-all;';
+    item.append(`[${number}]${title ? ` ${title}` : ''}`, document.createElement('br'), href);
+    section.append(item);
+  }
+  article.append(section);
+}
+
+async function copyForWeChat({ nativeCode = false } = {}) {
   showCurrentProof();
-  const sourceRoot = dom.previewContent.querySelector('#wechat-article-root');
-  const publishArticle = buildPublishArticle();
+  const publishArticle = buildPublishArticle({ nativeCode });
+  appendExternalLinkReferences(publishArticle);
   const fullHtml = publishArticle.outerHTML;
-  const plainText = sourceRoot.getClientRects().length ? sourceRoot.innerText : state.markdown;
+  if (nativeCode) {
+    // Give plain-text clipboard readers the same row boundaries as WeChat.
+    publishArticle.querySelectorAll('.code-snippet > code').forEach((row) => {
+      row.style.display = 'block';
+    });
+  }
+  const mount = document.createElement('div');
+  mount.style.cssText = 'position: fixed; left: -99999px; top: 0; opacity: 0; pointer-events: none;';
+  mount.appendChild(publishArticle);
+  document.body.appendChild(mount);
+  const plainText = publishArticle.innerText;
   let copied = false;
   if (navigator.clipboard && window.ClipboardItem) {
     try {
@@ -978,24 +1096,13 @@ async function copyForWeChat() {
     }
   }
   if (copied) {
+    mount.remove();
     showToast('已复制排版，可粘贴到公众号后台');
     return;
   }
 
-  // Mount an offscreen contenteditable container and select its rendered DOM nodes.
-  // Executing native copy on selected live DOM nodes + writing ClipboardItem ensures
-  // 100% of the rendered elements (tables, Mac code blocks, headers, footers, colors)
-  // are carried into WeChat Official Account editor!
-  const mount = document.createElement('div');
+  // Select the same article when the browser requires a native copy event.
   mount.setAttribute('contenteditable', 'true');
-  mount.style.position = 'fixed';
-  mount.style.left = '-99999px';
-  mount.style.top = '0';
-  mount.style.opacity = '0';
-  mount.style.pointerEvents = 'none';
-  mount.style.backgroundColor = '#FFFFFF';
-  mount.appendChild(publishArticle);
-  document.body.appendChild(mount);
 
   const range = document.createRange();
   range.selectNodeContents(mount);
@@ -1018,7 +1125,7 @@ async function copyForWeChat() {
     const ok = document.execCommand('copy');
     if (ok) copied = true;
   } catch {
-    // fallback to async Clipboard API below
+    // A browser may disable the legacy copy command.
   } finally {
     document.removeEventListener('copy', onCopyHandler, true);
     selection.removeAllRanges();
@@ -1334,11 +1441,12 @@ function bindEvents() {
   });
 
   // Top-right Copy / Publish / Style drawer buttons
-  dom.btnCopyWeChat.addEventListener('click', copyForWeChat);
+  dom.btnCopyWeChat.addEventListener('click', () => copyForWeChat());
 
   dom.btnPublishModal.addEventListener('click', () => {
     showCurrentProof();
     updateDeliveryDetails();
+    dom.modalBtnCopyNativeCode.hidden = !dom.previewContent.querySelector('.wechat-code-card');
     dom.publishModal.showModal();
   });
   dom.btnCloseModal.addEventListener('click', () => dom.publishModal.close());
@@ -1423,14 +1531,12 @@ function bindEvents() {
 
     const origText = copyBtn.textContent;
     copyBtn.textContent = '✓ 已复制';
-    copyBtn.style.color = '#34D399';
-    copyBtn.style.borderColor = 'rgba(52, 211, 153, 0.45)';
+    copyBtn.classList.add('copied');
     showToast('已复制代码块源码');
 
     setTimeout(() => {
       copyBtn.textContent = origText;
-      copyBtn.style.color = '';
-      copyBtn.style.borderColor = '';
+      copyBtn.classList.remove('copied');
     }, 1800);
   });
 
@@ -1891,6 +1997,11 @@ function bindEvents() {
   dom.modalBtnCopyRich.addEventListener('click', () => {
     dom.publishModal.close();
     copyForWeChat();
+  });
+
+  dom.modalBtnCopyNativeCode.addEventListener('click', () => {
+    dom.publishModal.close();
+    copyForWeChat({ nativeCode: true });
   });
 
   dom.modalBtnExportPoster.addEventListener('click', () => {

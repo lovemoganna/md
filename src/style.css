@@ -1350,14 +1350,34 @@ body {
   }
 }
 
-.code-copy-btn {
-  transition: all 150ms ease;
+.wechat-code-card .code-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 9px;
+  border-radius: 5px;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background-color: rgba(24, 24, 27, 0.72);
+  backdrop-filter: blur(6px);
+  color: rgba(244, 244, 245, 0.9);
+  font-size: 11px;
+  font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", sans-serif;
+  line-height: 1.45;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  transition: background-color 150ms ease, border-color 150ms ease, color 150ms ease;
 }
 
-.code-copy-btn:hover {
-  background-color: rgba(255, 255, 255, 0.18) !important;
-  color: #FFFFFF !important;
-  border-color: rgba(255, 255, 255, 0.38) !important;
+.wechat-code-card .code-copy-btn:hover {
+  background-color: rgba(24, 24, 27, 0.92);
+  color: #FFFFFF;
+  border-color: rgba(255, 255, 255, 0.45);
+}
+
+.wechat-code-card .code-copy-btn.copied {
+  color: #34D399;
+  border-color: rgba(52, 211, 153, 0.55);
+  background-color: rgba(20, 32, 28, 0.9);
 }
 
 /* Scrollbar Refinement */
@@ -1872,6 +1892,7 @@ dialog.modal-backdrop::backdrop { background: #102c2280; }
 .delivery-document span { color: var(--text-muted); font-size: 12px; }
 .delivery-copy { display: grid; grid-template-columns: 1fr; gap: 3px; }
 .delivery-copy .modal-action-card { gap: 5px; padding: 13px 15px; }
+.delivery-copy .modal-action-card[hidden] { display: none; }
 .delivery-copy .text-link-btn { justify-self: start; min-height: 38px; }
 .delivery-files { margin-top: 6px; border-top: 1px solid var(--border-light); }
 .delivery-files h3 { margin: 13px 0 6px; color: var(--ink); font-size: 12px; font-weight: 650; }

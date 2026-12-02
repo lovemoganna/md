@@ -56,3 +56,24 @@ test('Org identifiers and highlight syntax still render in prose', () => {
   assert.ok(html.includes('account_id'));
   assert.match(html, /article-highlight[^>]*>重点 <strong[^>]*>字段<\/strong>/);
 });
+
+test('external footnotes keep their literal address and escape Markdown labels', () => {
+  const html = renderWeChatHtml(
+    '[A < B](//example.com/path?q=1&lang=zh)',
+    { ...DEFAULT_STYLE_STATE, footnoteLinks: true },
+  ).html;
+  assert.match(html, /A &lt; B: <span[^>]*>https:\/\/example\.com\/path\?q=1&amp;lang=zh<\/span>/);
+});
+
+test('footnotes group repeated external links and keep WeChat article links as anchors', () => {
+  const html = renderWeChatHtml(
+    '[资料](https://example.org/tutorial#chapter-1) [相同地址](https://example.org/tutorial#chapter-1) '
+      + '[公众号文章](https://mp.weixin.qq.com/s/example) '
+      + '[相似域名](https://mp.weixin.qq.com.example.org/s/example)',
+    { ...DEFAULT_STYLE_STATE, footnoteLinks: true },
+  ).html;
+  assert.equal(html.split('https://example.org/tutorial#chapter-1').length - 1, 1);
+  assert.equal(html.split('[1]</sup>').length - 1, 2);
+  assert.match(html, /<a href="https:\/\/mp\.weixin\.qq\.com\/s\/example"[^>]*>公众号文章<\/a>/);
+  assert.match(html, /相似域名<sup[^>]*>\[2\]<\/sup>/);
+});

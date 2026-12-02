@@ -115,7 +115,7 @@ function formatCodeBlockPipeTables(escapedHtml, codeFontCss, codeFontSize, fgCol
 
             // Leftmost pipe column `|`
             tds.push(
-              `<td style="padding: 0; margin: 0; border: none; white-space: pre; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${isSepRow ? hexToRgba(fgColor, 0.65) : fgColor};">|</td>`
+              `<td style="padding: 0; margin: 0; border: 0 none transparent; white-space: pre; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${isSepRow ? hexToRgba(fgColor, 0.55) : fgColor}; vertical-align: middle;">|</td>`
             );
 
             for (let c = 0; c < colCount; c++) {
@@ -123,35 +123,28 @@ function formatCodeBlockPipeTables(escapedHtml, codeFontCss, codeFontSize, fgCol
               const targetCh = colWidths[c];
 
               if (isSepRow) {
-                const rawSep = cellVal.trim();
-                const hasLeftColon = rawSep.startsWith(':');
-                const hasRightColon = rawSep.endsWith(':');
-                // Fill dashes across the entire cell width (`targetCh + 2` accounts for the 1ch left and right spaces of data cells)
-                const dashLen = Math.max(
-                  3,
-                  targetCh + 2 - (hasLeftColon ? 1 : 0) - (hasRightColon ? 1 : 0)
-                );
-                const sepStr = `${hasLeftColon ? ':' : ''}${'-'.repeat(dashLen)}${hasRightColon ? ':' : ''}`;
+                // Zero-intrinsic-width dashed rule stretched 100% across the exact pixel width of column c!
+                // Never widens the column, and guarantees every `|` in the separator row aligns pixel-perfectly with header & data rows.
                 tds.push(
-                  `<td style="padding: 0; margin: 0; border: none; white-space: nowrap; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${hexToRgba(fgColor, 0.65)};"><span style="display: block; width: 100%; overflow: hidden; font-family: ${codeFontCss};">${sepStr}${'-'.repeat(12)}</span></td>`
+                  `<td style="padding: 0 3px; margin: 0; border: 0 none transparent; vertical-align: middle;"><span style="display: block; width: 100%; height: 0; border-top: 1.5px dashed ${hexToRgba(fgColor, 0.52)}; font-size: 0; line-height: 0;"></span></td>`
                 );
               } else {
                 tds.push(
-                  `<td style="padding: 0 1ch; margin: 0; border: none; white-space: pre; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${fgColor};"><span style="display: inline-block; min-width: ${targetCh}ch; font-family: ${codeFontCss};">${cellVal}</span></td>`
+                  `<td style="padding: 0 1ch; margin: 0; border: 0 none transparent; white-space: pre; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${fgColor}; vertical-align: middle;"><span style="display: inline-block; min-width: ${targetCh}ch; font-family: ${codeFontCss};">${cellVal}</span></td>`
                 );
               }
 
-              // Right pipe column `|` for column c (shared by header, `|---|---|`, and data rows!)
+              // Right pipe column `|` for column c (shared by header, separator, and data rows!)
               tds.push(
-                `<td style="padding: 0; margin: 0; border: none; white-space: pre; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${isSepRow ? hexToRgba(fgColor, 0.65) : fgColor};">|</td>`
+                `<td style="padding: 0; margin: 0; border: 0 none transparent; white-space: pre; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${isSepRow ? hexToRgba(fgColor, 0.55) : fgColor}; vertical-align: middle;">|</td>`
               );
             }
-            return `<tr style="background: transparent; border: none; margin: 0; padding: 0;">${tds.join('')}</tr>`;
+            return `<tr style="background: transparent; border: 0 none transparent; margin: 0; padding: 0;">${tds.join('')}</tr>`;
           })
           .join('');
 
         out.push(
-          `<table data-code-ascii-table="true" style="border-collapse: collapse; border: none; background: transparent; margin: 2px 0; padding: 0; width: auto; font-family: ${codeFontCss}; font-size: ${codeFontSize}; line-height: 1.55;"><tbody>${trsHtml}</tbody></table>`
+          `<table data-code-ascii-table="true" data-ignore-width="" style="border-collapse: collapse; border: 0 none transparent; background: transparent; margin: 2px 0; padding: 0; width: auto; font-family: ${codeFontCss}; font-size: ${codeFontSize}; line-height: 1.55;"><tbody>${trsHtml}</tbody></table>`
         );
         continue;
       } else {
@@ -507,6 +500,16 @@ export function loadCodeHighlighter() {
   return codeHighlighterLoading;
 }
 
+export function isWeChatArticleLink(href) {
+  try {
+    const url = new URL(href);
+    return url.origin === 'https://mp.weixin.qq.com'
+      && (url.pathname === '/s' || url.pathname.startsWith('/s/'));
+  } catch {
+    return false;
+  }
+}
+
 export function renderWeChatHtml(markdownText, styleState) {
   let needsCodeHighlighter = false;
   // Resolve independent per-component font stacks
@@ -709,7 +712,7 @@ export function renderWeChatHtml(markdownText, styleState) {
 
     code(token) {
       const rawCode = (token.text || '').replace(/\n$/, '');
-      const lang = (token.lang || '').trim().toLowerCase();
+      const lang = (token.lang || '').trim().split(/\s+/, 1)[0].toLowerCase();
       const codeSize = option('codeTextSize');
       const codeFontSize = codeSize === 'scaled'
         ? `${Math.max(parseInt(fontSize, 10) - 1, 13)}px`
@@ -769,29 +772,33 @@ export function renderWeChatHtml(markdownText, styleState) {
         finalCodeContent = lines
           .map(
             (line, idx) =>
-              `<span style="display: inline-block; width: 2.2em; color: ${hexToRgba(codeThemeObj.fg, 0.35)}; user-select: none; text-align: right; padding-right: 12px; font-size: 12px; font-family: ${codeFontCss};">${idx + 1}</span>${line || ' '}`
+              `<span data-code-line-number="" style="display: inline-block; width: 2.2em; color: ${hexToRgba(codeThemeObj.fg, 0.35)}; user-select: none; text-align: right; padding-right: 12px; font-size: 12px; font-family: ${codeFontCss};">${idx + 1}</span>${line || ' '}`
           )
           .join('\n');
       }
 
       const encodedRawCode = encodeURIComponent(rawCode);
-      const copyBtnHtml = `<button type="button" class="code-copy-btn" data-wechat-strip="true" data-raw-code="${encodedRawCode}" title="复制此代码块内容" style="display: inline-flex; align-items: center; padding: 2px 8px; border-radius: 4px; border: 1px solid ${hexToRgba(codeThemeObj.fg, 0.2)}; background-color: ${hexToRgba(codeThemeObj.fg, 0.08)}; color: ${hexToRgba(codeThemeObj.fg, 0.78)}; font-size: 11px; font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', sans-serif; cursor: pointer; line-height: 1.4; margin-left: 8px;">复制</button>`;
+      const langDisplay = lang && lang !== 'text' && lang !== 'plaintext' ? escapeHtml(lang.toUpperCase()) : '';
 
-      const macHeader = styleState.macCodeBlock
-        ? `<section style="display: flex; align-items: center; justify-content: space-between; padding: 10px 14px 4px; background-color: ${codeThemeObj.bg}; border-radius: 10px 10px 0 0;">
-            <section style="display: inline-flex; align-items: center;">
-              <span style="display: inline-block; width: 11px; height: 11px; border-radius: 50%; background-color: #FF5F56; margin-right: 7px;"></span>
-              <span style="display: inline-block; width: 11px; height: 11px; border-radius: 50%; background-color: #FFBD2E; margin-right: 7px;"></span>
-              <span style="display: inline-block; width: 11px; height: 11px; border-radius: 50%; background-color: #27C93F;"></span>
-            </section>
-            <section style="display: inline-flex; align-items: center;">
-              ${lang && lang !== 'text' ? `<span style="font-size: 11px; font-family: ${codeFontCss}; color: ${hexToRgba(codeThemeObj.fg, 0.42)}; text-transform: uppercase; letter-spacing: 0.06em;">${lang}</span>` : ''}
+      // Battle-tested doocs/md inline SVG for Mac 3-color traffic lights (immune to WeChat span/gap stripping)
+      const macDotsSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="45" height="13" viewBox="0 0 450 130" style="display: block;"><ellipse cx="50" cy="65" rx="50" ry="52" stroke="rgb(220,60,54)" stroke-width="2" fill="rgb(237,108,96)"/><ellipse cx="225" cy="65" rx="50" ry="52" stroke="rgb(218,151,33)" stroke-width="2" fill="rgb(247,193,81)"/><ellipse cx="400" cy="65" rx="50" ry="52" stroke="rgb(27,161,37)" stroke-width="2" fill="rgb(100,200,86)"/></svg>`;
+
+      // Pure-CSS hover copy button (preview-only; user-select: none & stripped automatically when copying to WeChat)
+      const copyBtnHtml = `<button type="button" class="code-copy-btn" data-wechat-strip="true" data-raw-code="${encodedRawCode}" data-code-language="${escapeHtml(lang)}" title="复制此代码块源码">复制</button>`;
+
+      const windowDots = styleState.macCodeBlock
+        ? `<section class="code-window-dots" aria-hidden="true" style="display: inline-block; line-height: 0; flex-shrink: 0;">${macDotsSvg}</section>`
+        : '';
+      const languageLabel = langDisplay
+        ? `<section class="code-language" style="display: inline-block; margin-left: auto; text-align: right; flex-shrink: 0; font-size: 11px; font-family: ${codeFontCss}; color: ${hexToRgba(codeThemeObj.fg, 0.62)}; letter-spacing: 0.06em; line-height: 1.2;">${langDisplay}</section>`
+        : '';
+
+      const codeHeader = `<section class="code-window-header" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; width: 100%; box-sizing: border-box; padding: 10px 14px 4px; background-color: ${codeThemeObj.bg}; border-radius: 10px 10px 0 0;">
+            <section class="code-header-actions" style="display: inline-flex; align-items: center; gap: 8px;">
+              ${windowDots}
               ${copyBtnHtml}
             </section>
-          </section>`
-        : `<section data-wechat-strip="true" style="display: flex; align-items: center; justify-content: flex-end; padding: 8px 12px 0; background-color: ${codeThemeObj.bg};">
-            ${lang && lang !== 'text' ? `<span style="font-size: 11px; font-family: ${codeFontCss}; color: ${hexToRgba(codeThemeObj.fg, 0.42)}; text-transform: uppercase; letter-spacing: 0.06em;">${lang}</span>` : ''}
-            ${copyBtnHtml}
+            ${languageLabel}
           </section>`;
 
       const whiteSpaceCss = shouldWrapLines
@@ -799,8 +806,8 @@ export function renderWeChatHtml(markdownText, styleState) {
         : 'white-space: pre; word-wrap: normal; overflow-x: auto;';
 
       return `<section class="wechat-code-card" style="position: relative; margin: ${paraMarginPx + 4}px 0; background-color: ${codeThemeObj.bg}; border-radius: 10px; border: 1px solid ${codeThemeObj.border}; overflow: hidden; box-shadow: 0 6px 18px rgba(15, 23, 42, 0.08);">
-        ${macHeader}
-        <pre style="margin: 0; padding: ${styleState.macCodeBlock ? '10px 0 15px' : '12px 0 15px'}; background-color: ${codeThemeObj.bg}; color: ${codeThemeObj.fg}; font-family: ${codeFontCss}; font-size: ${codeFontSize}; line-height: 1.65; ${whiteSpaceCss} -webkit-overflow-scrolling: touch;"><code style="display: inline-block; min-width: 100%; box-sizing: border-box; padding: 0 16px; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${codeThemeObj.fg}; background: transparent; border: none; ${whiteSpaceCss}">${finalCodeContent}</code></pre>
+        ${codeHeader}
+        <pre data-ignore-width="" style="margin: 0; padding: 10px 0 15px; background-color: ${codeThemeObj.bg}; color: ${codeThemeObj.fg}; font-family: ${codeFontCss}; font-size: ${codeFontSize}; line-height: 1.65; ${whiteSpaceCss} -webkit-overflow-scrolling: touch;"><code style="display: inline-block; min-width: 100%; box-sizing: border-box; padding: 0 16px; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${codeThemeObj.fg}; background: transparent; border: none; ${whiteSpaceCss}">${finalCodeContent}</code></pre>
       </section>`;
     },
 
@@ -829,9 +836,10 @@ export function renderWeChatHtml(markdownText, styleState) {
 
     link(token) {
       const inner = this.parser.parseInline(token.tokens);
-      const href = (token.href || '').trim();
+      const target = (token.href || '').trim();
+      const href = target.startsWith('//') ? `https:${target}` : target;
       const isInternalAnchor = href.startsWith('#');
-      const isExternal = /^https?:\/\//i.test(href);
+      const isExternal = /^https?:\/\//i.test(href) && !isWeChatArticleLink(href);
 
       // WeChat Official Account does not support internal #anchor links and strips or renders them as dead blue links
       if (isInternalAnchor) {
@@ -839,8 +847,9 @@ export function renderWeChatHtml(markdownText, styleState) {
       }
 
       if (styleState.footnoteLinks && isExternal) {
-        footnotes.push({ title: token.text || inner, url: href });
-        const idx = footnotes.length;
+        const existingIndex = footnotes.findIndex((footnote) => footnote.url === href);
+        if (existingIndex === -1) footnotes.push({ title: token.text, url: href });
+        const idx = existingIndex === -1 ? footnotes.length : existingIndex + 1;
         return `<span style="color: ${linkColor}; border-bottom: 1px dashed ${hexToRgba(linkColor, 0.6)};">${inner}<sup style="font-size: 11px; color: ${primary}; font-weight: 600; margin-left: 2px;">[${idx}]</sup></span>`;
       }
 
@@ -852,7 +861,7 @@ export function renderWeChatHtml(markdownText, styleState) {
           : styleState.linkColorMode === 'text'
             ? `border-bottom: 1px solid ${primary};`
             : `text-decoration: none; border-bottom: 1px solid ${hexToRgba(linkColor, 0.45)};`;
-      return `<a href="${escapeHtml(href)}" style="color: ${linkColor}; ${underline} word-break: break-all;">${inner}</a>`;
+      return `<a href="${escapeHtml(href)}" style="color: ${linkColor}; ${underline} overflow-wrap: anywhere;">${inner}</a>`;
     },
 
     list(token) {
@@ -1059,7 +1068,7 @@ export function renderWeChatHtml(markdownText, styleState) {
     const items = footnotes
       .map(
         (fn, i) =>
-          `<p style="margin: 4px 0; font-size: 12px; line-height: 1.6; color: #6B7280; word-break: break-all; font-family: ${captionFontCss};"><span style="color: ${primary}; font-weight: 600;">[${i + 1}]</span> ${fn.title}: <span style="color: #8C939E;">${fn.url}</span></p>`
+          `<p style="margin: 4px 0; font-size: 12px; line-height: 1.6; color: #6B7280; word-break: break-all; font-family: ${captionFontCss};"><span style="color: ${primary}; font-weight: 600;">[${i + 1}]</span> ${escapeHtml(fn.title)}: <span style="color: #8C939E;">${escapeHtml(fn.url)}</span></p>`
       )
       .join('');
     footnotesHtml = `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px dashed #E5E7EB; font-family: ${captionFontCss};">

@@ -1,4 +1,5 @@
 import katexCss from 'katex/dist/katex.min.css?raw';
+import codeCopyScript from './offlineCodeCopy.js?raw';
 
 const fontFiles = import.meta.glob('../node_modules/katex/dist/fonts/*.woff2', {
   eager: true,
@@ -30,6 +31,12 @@ async function embedCssUrls(css, getAsset, resolveUrl = (url) => url) {
 
 export async function exportOfflineArticle(source, title, customCss) {
   const article = source.cloneNode(true);
+  // Keep code controls and their container in the standalone reader.
+  const copyButtons = article.querySelectorAll('button.code-copy-btn[data-raw-code]');
+  for (const button of copyButtons) {
+    button.removeAttribute('data-wechat-strip');
+    button.closest('section')?.removeAttribute('data-wechat-strip');
+  }
   article.querySelectorAll('[data-wechat-strip="true"]').forEach((node) => node.remove());
   const assets = new Map();
   const getAsset = (path) => {
@@ -94,12 +101,16 @@ ${pageTitle.outerHTML}
 <style>
   body { margin: 0; padding: clamp(12px, 4vw, 32px); background: #f6f7f2; }
   .article-container { box-sizing: border-box; margin: auto; max-width: 677px; background: #fff; padding: clamp(16px, 4vw, 40px); overflow-wrap: anywhere; }
+  #copy-status:not(:empty) { position: fixed; bottom: 16px; right: 16px; padding: 8px 12px; color: white; background: #24292f; border-radius: 6px; }
+  dialog { max-width: min(90vw, 560px); }
+  dialog textarea { display: block; box-sizing: border-box; width: min(80vw, 500px); height: 9em; margin-bottom: 12px; }
   ${localMathCss}
   ${localCustomCss.replace(/<\/style/gi, '<\\/style')}
 </style>
 </head>
 <body>
   <article class="article-container">${article.outerHTML}</article>
+  ${copyButtons.length ? `<div id="copy-status" role="status"></div><script>${codeCopyScript}</script>` : ''}
 </body>
 </html>`;
 }

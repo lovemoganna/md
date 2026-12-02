@@ -501,7 +501,11 @@
           <div class="delivery-copy">
             <button type="button" id="modal-btn-copy-rich" class="modal-action-card primary">
               <strong>复制公众号排版</strong>
-              <span>复制正文及样式，供公众号后台粘贴</span>
+              <span>保留排版样式，并附上外链地址</span>
+            </button>
+            <button type="button" id="modal-btn-copy-native-code" class="modal-action-card" hidden>
+              <strong>复制排版，使用微信代码块</strong>
+              <span>交给微信渲染代码块，保留换行与缩进</span>
             </button>
             <button type="button" id="modal-btn-copy-html" class="text-link-btn">复制 HTML 源码</button>
           </div>
@@ -512,7 +516,7 @@
               <span class="delivery-format">PNG</span>
             </button>
             <button type="button" id="modal-btn-download-html" class="delivery-file">
-              <span class="delivery-file-label"><strong>独立网页</strong><span>内嵌图片和公式，支持离线阅读</span></span>
+              <span class="delivery-file-label"><strong>独立网页</strong><span>支持离线阅读和复制代码</span></span>
               <span class="delivery-format">HTML</span>
             </button>
             <button type="button" id="modal-btn-download-md" class="delivery-file">
