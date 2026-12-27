@@ -7,7 +7,7 @@ const declarations = (css) => [...css.matchAll(/([\w-]+)\s*:\s*((?:"[^"]*"|[^;{}
 const variables = (value) => [...value.matchAll(/var\(\s*(--[\w-]+)/g)].map(([, name]) => name);
 
 const tokensFile = read('src/tokens.css');
-const [base, touch] = tokensFile.split('@media');
+const [base, touch, ...otherBlocks] = tokensFile.split('@media');
 const tokens = new Map(declarations(base));
 const style = declarations(read('src/style.css'));
 const preview = declarations(read('src/preview.css'));
@@ -16,7 +16,7 @@ const plain = ['0', 'none', 'auto', 'inherit', 'transparent', 'currentColor', 'H
 const lineStyle = /^(solid|dashed|[1-4]px)$/;
 /** What may stand next to a token in each kind of property. */
 const literals = [
-  [/^(color|background(-color|-image)?|border(-(top|right|bottom|left))?(-color|-width)?|outline(-color)?|box-shadow|text-shadow|fill|stroke|caret-color)$/, lineStyle],
+  [/^(color|background(-color|-image)?|border(-(top|right|bottom|left))?(-color|-width)?|outline(-color)?|box-shadow|text-shadow|fill|stroke|caret-color|accent-color|border-(inline|block)(-(start|end))?(-color)?|(backdrop-)?filter)$/, lineStyle],
   [/^(font|font-size|font-family|line-height|border-.*radius|border-radius|z-index)$/, /^1$/],
   [/^(padding|margin|gap|row-gap|column-gap)/, /^(-1|2\.2vw|2vw|\d\ddvh|-1px|env|safe-area-inset-bottom)$/],
   [/^transition(-property)?$/, /^(background-color|border-color|color)$/],
@@ -25,8 +25,9 @@ const literals = [
 test('Interface styles take their values from the tokens', () => {
   const wrong = style.flatMap(([name, value]) => {
     const allowed = literals.find(([property]) => property.test(name))?.[1];
-    if (!allowed || value.endsWith('!important')) return [];
-    const rest = value.replace(/var\([^()]*\)/g, ' ').replace(/\b(calc|clamp|min|max)\(/g, ' ').split(/[\s,()*/+]+/).filter(Boolean);
+    if (!allowed) return [];
+    // A fallback inside var() would bring back a literal value, so it stays in the text.
+    const rest = value.replace('!important', '').replace(/var\([^(),]*\)/g, ' ').replace(/\b(calc|clamp|min|max)\(/g, ' ').split(/[\s,()*/+]+/).filter(Boolean);
     return rest.every((word) => plain.includes(word) || allowed.test(word)) ? [] : [`${name}: ${value}`];
   });
   assert.deepEqual(wrong, []);
@@ -79,6 +80,7 @@ test('Token pairs meet WCAG AA contrast', () => {
   ];
   assert.ok(pairs.length > 60);
   assert.deepEqual(pairs.filter(([a, b, minimum]) => contrast(a, b) < minimum).map(([a, b]) => `${a} on ${b}: ${contrast(a, b).toFixed(2)}`), []);
+  assert.equal(otherBlocks.length, 0, 'only one media block is checked');
   // Colours stay the same on touch screens, so these pairs cover both.
   assert.deepEqual(declarations(touch).filter(([name]) => /^--(ref|bg|text|border|focus)/.test(name)), []);
 });

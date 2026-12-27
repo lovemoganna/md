@@ -291,13 +291,20 @@ const dom = {
 
 const iconMarkup = (name) => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
 
+// An open dialog is in the top layer and would cover the message. The live region
+// moves only when it has to, because screen readers may miss one that was just inserted.
+function placeToasts() {
+  const host = dom.publishModal.open ? dom.publishModal : dom.appShell;
+  if (dom.toastRoot.parentElement !== host) host.append(dom.toastRoot);
+}
+
 function showToast(message) {
   const item = document.createElement('div');
   item.className = 'toast-item';
   item.textContent = message;
-  // An open dialog is in the top layer and would cover the message.
-  (dom.publishModal.open ? dom.publishModal : dom.appShell).append(dom.toastRoot);
+  placeToasts();
   dom.toastRoot.replaceChildren(item);
+  if (!reducedMotion.matches) item.animate({ opacity: [0, 1], transform: ['translateY(8px)', 'none'] }, 160);
   setTimeout(() => {
     item.style.opacity = '0';
     item.style.transition = 'opacity 200ms ease';
@@ -1523,9 +1530,10 @@ function bindEvents() {
     dom.modalExternalLinkNote.hidden = !dom.previewContent.querySelector('.article-footnotes')
       && ![...dom.previewContent.querySelectorAll('a[href]')].some((link) => isExternalLink(link.getAttribute('href')));
     dom.publishModal.showModal();
+    placeToasts();
   });
   dom.btnCloseModal.addEventListener('click', () => dom.publishModal.close());
-  dom.publishModal.addEventListener('close', () => dom.appShell.append(dom.toastRoot));
+  dom.publishModal.addEventListener('close', placeToasts);
   dom.publishModal.addEventListener('click', (e) => {
     if (e.target === dom.publishModal) dom.publishModal.close();
   });

@@ -19,6 +19,8 @@ html, body {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
+/* Firefox also stops at areas that scroll. */
+:is(.style-drawer-scroll, #doc-list-container, #toc-list-container, #publish-modal):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .top-navbar :focus-visible,
 .sim-dark-bg :is(.preview-scroll-container, .floating-up-btn):focus-visible { outline-color: var(--focus-ring-inverse); }
 
@@ -32,7 +34,8 @@ html, body {
   clip-path: inset(50%);
   border: 0;
 }
-.hidden, .app-shell [hidden] { display: none !important; }
+/* Articles may show a hidden element through custom CSS. */
+.hidden, .app-shell [hidden]:not(#wechat-preview-content *) { display: none !important; }
 .icon {
   display: block;
   flex: none;
@@ -140,7 +143,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   min-height: var(--control-height-nested);
   padding-inline: var(--space-8);
 }
-.device-btn:hover { color: var(--text-strong); background: var(--bg-selected); }
+.device-btn:where(:not(:disabled)):hover { color: var(--text-strong); background: var(--bg-selected); }
 .device-btn[aria-pressed="true"] {
   border-color: var(--border-active);
   background: var(--bg-control);
@@ -248,6 +251,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   flex-direction: column;
   width: min(360px, 100%);
   overflow-y: auto;
+  scroll-padding-top: calc(var(--bar-height) + var(--space-8));
   background: var(--bg-panel);
   box-shadow: var(--shadow-overlay);
 }
@@ -315,6 +319,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   max-width: 640px;
   border-right: 1px solid var(--border-light);
   background: var(--bg-editor);
+  container-type: size;
 }
 #btn-import-md { flex: none; }
 .editor-toolbar {
@@ -339,7 +344,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-4);
-  max-height: calc(100dvh - 184px);
+  /* What the title bar and the toolbar leave of the pane. */
+  max-height: calc(100cqh - var(--bar-height) - var(--control-height) - var(--space-24));
   padding: var(--space-8);
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -653,9 +659,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   color: var(--text-inverse);
   box-shadow: var(--shadow-overlay);
   overflow-wrap: anywhere;
-  animation: toast-in var(--motion-fast);
 }
-@keyframes toast-in { from { opacity: 0; transform: translateY(8px); } }
 
 /* Breakpoints --------------------------------------------------------------- */
 
@@ -676,7 +680,6 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .mode-split .preview-pane { display: none; }
   .preview-scroll-container { padding-top: var(--space-10); }
   .proof-info { padding-block: var(--space-4); }
-  .editor-more-options { max-height: calc(100dvh - 244px); }
 
   .style-drawer {
     position: absolute;
@@ -696,10 +699,11 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 }
 /* A small, short window has no room for the fixed rows, so the whole sheet scrolls. */
 @media (max-width: 567px) and (max-height: 560px) {
-  .style-drawer { display: block; height: 60dvh; overflow-y: auto; }
+  .style-drawer { display: block; overflow-y: auto; scroll-padding-top: calc(var(--bar-height) + var(--space-8)); }
   .style-drawer .pane-head { position: sticky; z-index: 1; top: 0; }
   .style-drawer-scroll { overflow: visible; }
-  .mode-style .preview-scroll-container { padding-bottom: 61dvh; }
+  /* These controls are one tap away under Preview. Here the article needs their rows. */
+  .mode-style .preview-head { display: none; }
 }
 /* A landscape phone is wide enough to keep the paper and the settings side by side. */
 @media (min-width: 568px) and (max-width: 759px) and (max-height: 560px) {
@@ -714,14 +718,15 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
     box-shadow: none;
   }
   .mode-style :is(.preview-head, .proof-info) { padding-inline: var(--space-6); }
+  .style-drawer :is(.pane-head, .style-drawer-scroll) { padding-inline: var(--space-12); }
   .mode-style .preview-scroll-container { padding-bottom: var(--space-32); }
   .mode-style .floating-up-btn { visibility: visible; }
   .cols-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* System colours replace backgrounds, so the selected state needs its own pair. */
 @media (forced-colors: active) {
-  :is([aria-pressed="true"], [aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
-  [aria-current="true"] > * { color: inherit; }
+  .app-shell :is([aria-pressed="true"], [aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  .app-shell [aria-current="true"] > * { color: inherit; }
   :is(.swatch-dot, .color-well-swatch) { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {

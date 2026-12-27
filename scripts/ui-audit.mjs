@@ -10,7 +10,7 @@
  */
 
 import { spawn } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -27,6 +27,7 @@ const VIEWPORTS = [
   { width: 1024, height: 768 },
   { width: 768, height: 1024, touch: true },
   { width: 390, height: 844, touch: true },
+  { width: 375, height: 553, touch: true },
   { width: 320, height: 640, touch: true },
   { width: 667, height: 375, touch: true },
   { width: 568, height: 320, touch: true },
@@ -88,6 +89,17 @@ function measure({ touch }) {
   const root = dialog || document.body;
   const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
     && !element.closest('.sr-only, [inert]') && !article.contains(element);
+  if (document.getElementById('preview-pane').checkVisibility() && ![...article.children].some((child) => child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && child.getBoundingClientRect().height > 20)) {
+    report('no-article', article, 'the preview shows nothing');
+  }
+  // Style changes are judged by the article, so the panel must leave part of it in view.
+  if (!dialog && document.getElementById('style-drawer').checkVisibility({ visibilityProperty: true })) {
+    const canvas = document.getElementById('preview-scroll-container').getBoundingClientRect();
+    const card = document.getElementById('wechat-canvas-card');
+    let inView = 0;
+    for (let y = canvas.top; y < canvas.bottom; y += 4) if (card.contains(document.elementFromPoint(canvas.left + canvas.width / 2, y))) inView += 4;
+    if (inView < 60) report('article-covered', article, `${inView}px in view < 60`);
+  }
   const elements = [...root.querySelectorAll('*')].filter((element) => !(element instanceof SVGElement) && shown(element));
 
   const page = document.documentElement;
@@ -140,8 +152,8 @@ function measure({ touch }) {
   for (const control of controls) {
     // A label or a wrapper can enlarge the area that reacts.
     const box = (control.matches('input[type="color"]') ? control.closest('label') : control).getBoundingClientRect();
-    if (Math.round(box.height) < smallest || Math.round(box.width) < smallest) {
-      report('target-size', control, `${Math.round(box.width)}x${Math.round(box.height)} < ${smallest}`);
+    if (box.height < smallest - 0.1 || box.width < smallest - 0.1) {
+      report('target-size', control, `${box.width.toFixed(1)}x${box.height.toFixed(1)} < ${smallest}`);
     }
     if (box.left < -1 || box.right > innerWidth + 1 || ((box.top < -1 || box.bottom > innerHeight + 1) && !scrolls(control))) {
       report('off-screen', control, `${Math.round(box.left)},${Math.round(box.top)} to ${Math.round(box.right)},${Math.round(box.bottom)}`);
@@ -219,6 +231,8 @@ async function launchChrome() {
     } else if (message.method === 'Runtime.exceptionThrown') {
       const { exceptionDetails } = message.params;
       errors.get(message.sessionId)?.push(exceptionDetails.exception?.description || exceptionDetails.text);
+    } else if (message.method === 'Runtime.consoleAPICalled' && message.params.type === 'error') {
+      errors.get(message.sessionId)?.push(message.params.args.map(({ description, value }) => description ?? value).join(' '));
     }
   };
   socket.onclose = () => {
@@ -267,6 +281,10 @@ async function launchChrome() {
   };
 }
 
+if (!option('url')) {
+  const newest = Math.max(...['index.html', ...readdirSync('src').map((name) => join('src', name))].map((path) => statSync(path).mtimeMs));
+  if (!existsSync('dist/index.html') || statSync('dist/index.html').mtimeMs < newest) throw new Error('dist is missing or older than the source. Run npm run build first.');
+}
 const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
 const only = option('only')?.split(',');
 const widths = option('widths')?.split(',').map(Number);
@@ -309,9 +327,12 @@ async function auditScreens() {
 
     if (!viewport.touch) {
       const seen = new Set();
+      let previous;
       for (let step = 0; step < 200; step++) {
         for (const event of ['keyDown', 'keyUp']) await page.call('Input.dispatchKeyEvent', { type: event, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
         const focus = await page.run(`(${measureFocus})()`);
+        if (focus && focus.index === previous) issues.push({ check: 'keyboard-trap', target: focus.key, detail: 'Tab does not leave it' });
+        previous = focus?.index;
         if (!focus) continue;
         if (seen.has(focus.index)) break;
         seen.add(focus.index);
