@@ -266,7 +266,7 @@ const server = option('url') ? null : await preview({ preview: { port: 0, host: 
 const url = option('url') || `http://127.0.0.1:${server.httpServer.address().port}/`;
 const screens = VIEWPORTS.filter(({ width }) => !widths || widths.includes(width))
   .flatMap((viewport) => Object.entries(STATES).filter(([key]) => !only || only.includes(key)).map(([state, setup]) => ({ viewport, state, setup })));
-const missing = [...(only || []).filter((key) => !STATES[key]), ...(widths || []).filter((value) => !VIEWPORTS.some(({ width }) => width === value))];
+const missing = [...(only || []).filter((key) => !(key in STATES)), ...(widths || []).filter((value) => !VIEWPORTS.some(({ width }) => width === value))];
 if (missing.length) throw new Error(`Unknown state or width: ${missing.join(', ')}`);
 
 const chrome = await launchChrome();
