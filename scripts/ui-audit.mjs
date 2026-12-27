@@ -1,0 +1,287 @@
+/**
+ * Renders the production build in headless Chrome and measures the interface
+ * against DESIGN.md: overflow, clipped text, covered controls, target size,
+ * text size, focus rings and the WCAG rules in axe-core.
+ *
+ *   npm run build && npm run audit:ui
+ *   npm run audit:ui -- --only=write,style-basic --shots=shots
+ *
+ * Exits with 1 when a check fails. Set CHROME_PATH when Chrome is not found.
+ */
+
+import { spawn } from 'node:child_process';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { preview } from 'vite';
+
+const option = (name) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1];
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+const VIEWPORTS = [
+  { width: 1440, height: 900 },
+  { width: 1024, height: 768 },
+  { width: 768, height: 1024, touch: true },
+  { width: 390, height: 844, touch: true },
+  { width: 320, height: 640, touch: true },
+];
+
+const click = (id) => `document.getElementById('${id}').click();`;
+const type = (text) => `(() => { const input = document.getElementById('md-editor-input'); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input')); })();`;
+const styleTab = (name) => `${click('btn-toggle-style-drawer')} document.querySelector('[data-style-tab="${name}"]').click();`;
+const component = (name) => `${styleTab('component')} document.querySelector('[data-component="${name}"]').click();`;
+const LONG_TITLE = `# ${'很长的文章标题没有任何空格'.repeat(6)}averyveryverylongwordwithoutanybreaks\n\n正文`;
+
+const STATES = {
+  write: '',
+  'write-empty': type(''),
+  'write-long-title': type(LONG_TITLE),
+  'write-insert-menu': `document.getElementById('editor-more').open = true;`,
+  'write-save-error': `Storage.prototype.setItem = () => { throw new Error('full'); }; ${type('# 保存失败')}`,
+  preview: click('btn-view-preview'),
+  'preview-phone-dark': `${click('btn-view-preview')} ${click('btn-sim-chrome')} ${click('btn-sim-dark')}`,
+  library: click('btn-toggle-sidebar'),
+  'library-long-title': `${type(LONG_TITLE)} ${click('btn-toggle-sidebar')}`,
+  'style-basic': `${styleTab('basic')} ${click('btn-explore-themes')}`,
+  'style-compare': `${styleTab('basic')} document.querySelector('[data-theme-id="minimal"]').click(); ${click('btn-compare-style')}`,
+  ...Object.fromEntries(['heading', 'list', 'quote', 'image', 'table', 'code', 'math', 'link', 'divider']
+    .map((name) => [`component-${name}`, component(name)])),
+  'component-specimen': `${component('quote')} ${click('btn-component-specimen')}`,
+  'style-brand': `${styleTab('brand')} ${click('toggle-header-card')} ${click('toggle-footer-card')}`,
+  'style-advanced': styleTab('advanced'),
+  export: click('btn-publish-modal'),
+  'export-toast': `${click('btn-publish-modal')} ${click('modal-btn-export-json')}`,
+  'export-long-title': `${type(LONG_TITLE)} ${click('btn-publish-modal')}`,
+  toast: `${click('btn-toggle-sidebar')} ${click('btn-new-doc')}`,
+  update: `document.getElementById('build-update').hidden = false;`,
+};
+
+/** Runs in the page. Article content follows the author's theme and is skipped. */
+function measure({ touch }) {
+  const issues = [];
+  const name = (element) => {
+    const text = (element.getAttribute('aria-label') || element.textContent || element.placeholder || '').trim().replace(/\s+/g, ' ').slice(0, 24);
+    return `${element.id ? `#${element.id}` : `${element.localName}.${[...element.classList].join('.')}`}${text ? ` "${text}"` : ''}`;
+  };
+  const report = (check, element, detail) => issues.push({ check, target: typeof element === 'string' ? element : name(element), detail });
+  const article = document.getElementById('wechat-preview-content');
+  const dialog = document.querySelector('dialog[open]');
+  const root = dialog || document.body;
+  const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
+    && !element.closest('.sr-only, [inert]') && !article.contains(element);
+  const elements = [...root.querySelectorAll('*')].filter((element) => !(element instanceof SVGElement) && shown(element));
+
+  const page = document.documentElement;
+  if (page.scrollWidth > innerWidth || document.body.scrollWidth > innerWidth) report('page-overflow', 'page', `${Math.max(page.scrollWidth, document.body.scrollWidth)} > ${innerWidth}`);
+
+  // The page never scrolls, so anything below the fold would be out of reach.
+  if (page.scrollHeight > innerHeight || document.body.scrollHeight > innerHeight) report('page-overflow', 'page', `${Math.max(page.scrollHeight, document.body.scrollHeight)} high > ${innerHeight}`);
+
+  for (const element of elements) {
+    const style = getComputedStyle(element);
+    const box = element.getBoundingClientRect();
+    const texts = [...element.childNodes].filter((node) => node.nodeType === 3 && node.nodeValue.trim());
+    if (/auto|scroll/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1 && element.id !== 'preview-scroll-container') {
+      report('sideways-scroll', element, `${element.scrollWidth} > ${element.clientWidth}`);
+    }
+    if (!texts.length || element.localName === 'option') continue;
+    if (parseFloat(style.fontSize) < 12) report('small-text', element, style.fontSize);
+    const range = document.createRange();
+    for (const text of texts) {
+      range.selectNodeContents(text);
+      const content = range.getBoundingClientRect();
+      const ellipsis = style.textOverflow === 'ellipsis' && style.overflowX !== 'visible';
+      if (!ellipsis && style.display !== 'inline' && (content.right > box.right + 1 || content.left < box.left - 1)) {
+        report('text-overflow', element, `${Math.round(content.width)} in ${Math.round(box.width)}`);
+      }
+    }
+  }
+
+  const controls = elements.filter((element) => element.matches('button, a[href], input:not([type="file"]), select, textarea, summary'));
+  const smallest = touch ? 44 : 24;
+  for (const control of controls) {
+    // A label or a wrapper can enlarge the area that reacts.
+    const box = (control.matches('input[type="color"]') ? control.closest('label') : control).getBoundingClientRect();
+    if (Math.round(box.height) < smallest || Math.round(box.width) < smallest) {
+      report('target-size', control, `${Math.round(box.width)}x${Math.round(box.height)} < ${smallest}`);
+    }
+    const x = box.x + box.width / 2;
+    const y = box.y + box.height / 2;
+    if (control.matches(':disabled') || x < 0 || y < 0 || x > innerWidth || y > innerHeight) continue;
+    // Skip controls that are scrolled out of their own panel.
+    let clip = control.parentElement;
+    while (clip && !(/auto|scroll|hidden/.test(getComputedStyle(clip).overflowY)
+      && (y < clip.getBoundingClientRect().top || y > clip.getBoundingClientRect().bottom))) clip = clip.parentElement;
+    if (clip) continue;
+    const hit = document.elementFromPoint(x, y);
+    // An open menu may cover the editor: Escape or a click outside closes it.
+    if (hit?.closest('details[open]') && !control.closest('details[open]')) continue;
+    if (hit && !control.contains(hit) && !hit.contains(control) && !hit.closest('label')?.contains(control)) report('covered', control, `by ${name(hit)}`);
+  }
+  return issues;
+}
+
+/** Runs in the page after each Tab press. */
+function measureFocus() {
+  const element = document.activeElement;
+  if (!element || element === document.body) return null;
+  // A native colour input is transparent, so its label shows the ring.
+  const style = getComputedStyle(element.matches('input[type="color"]') ? element.closest('label') : element);
+  const box = element.getBoundingClientRect();
+  const luminance = (color) => {
+    const [r, g, b] = color.match(/[\d.]+/g).slice(0, 3).map((value) => value / 255)
+      .map((value) => (value <= 0.04045 ? value / 12.92 : ((value + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  // The ring sits outside the control, or inside it when the offset is negative.
+  let surface = parseFloat(style.outlineOffset) < 0 ? element : element.parentElement;
+  while (surface.parentElement && /rgba\(.*, 0\)|transparent/.test(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement;
+  const [a, b] = [luminance(style.outlineColor), luminance(getComputedStyle(surface).backgroundColor)].sort((x, y) => y - x);
+  return {
+    key: element.id || element.outerHTML.slice(0, 90),
+    ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2,
+    contrast: Number(((a + 0.05) / (b + 0.05)).toFixed(2)),
+    visible: box.bottom > 0 && box.top < innerHeight && box.right > 0 && box.left < innerWidth,
+  };
+}
+
+async function launchChrome() {
+  const candidates = [
+    process.env.CHROME_PATH,
+    'C:/Program Files/Google/Chrome/Application/chrome.exe',
+    'C:/Program Files (x86)/Google/Chrome/Application/chrome.exe',
+    '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome',
+    '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser',
+  ];
+  const executable = candidates.find((path) => path && existsSync(path));
+  if (!executable) throw new Error('Chrome not found. Set CHROME_PATH.');
+  const profile = mkdtempSync(join(tmpdir(), 'moyun-audit-'));
+  const chrome = spawn(executable, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
+  const portFile = join(profile, 'DevToolsActivePort');
+  for (let attempt = 0; attempt < 150 && !existsSync(portFile); attempt++) await sleep(100);
+  await sleep(200);
+  const [port, path] = readFileSync(portFile, 'utf8').split('\n');
+  const socket = new WebSocket(`ws://127.0.0.1:${port}${path.trim()}`);
+  await new Promise((resolve, reject) => { socket.onopen = resolve; socket.onerror = reject; });
+  const waiting = new Map();
+  const errors = new Map();
+  let id = 0;
+  socket.onmessage = ({ data }) => {
+    const message = JSON.parse(data);
+    if (message.id) {
+      const { resolve, reject } = waiting.get(message.id);
+      waiting.delete(message.id);
+      if (message.error) reject(new Error(message.error.message));
+      else resolve(message.result);
+    } else if (message.method === 'Runtime.exceptionThrown') {
+      const { exceptionDetails } = message.params;
+      errors.get(message.sessionId)?.push(exceptionDetails.exception?.description || exceptionDetails.text);
+    }
+  };
+  const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    waiting.set(++id, { resolve, reject });
+    socket.send(JSON.stringify({ id, method, params, sessionId }));
+  });
+
+  return {
+    async page({ width, height, touch = false }) {
+      const { browserContextId } = await send('Target.createBrowserContext');
+      const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
+      const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
+      errors.set(sessionId, []);
+      const call = (method, params) => send(method, params, sessionId);
+      await Promise.all([call('Page.enable'), call('Runtime.enable'), call('Network.enable')]);
+      // Installed fonts only, so results do not depend on the network.
+      await call('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*'] });
+      await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+      if (touch) await call('Emulation.setTouchEmulationEnabled', { enabled: true });
+      return {
+        call,
+        errors: errors.get(sessionId),
+        async run(expression) {
+          const { result, exceptionDetails } = await call('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true, userGesture: true });
+          if (exceptionDetails) throw new Error(exceptionDetails.exception?.description || exceptionDetails.text);
+          return result.value;
+        },
+        close: () => send('Target.disposeBrowserContext', { browserContextId }),
+      };
+    },
+    async close() {
+      const exited = new Promise((resolve) => chrome.once('exit', resolve));
+      send('Browser.close').catch(() => {});
+      await Promise.race([exited, sleep(3000)]);
+      chrome.kill();
+      await sleep(300);
+      try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome may still hold a file. */ }
+    },
+  };
+}
+
+const axe = readFileSync(createRequire(import.meta.url).resolve('axe-core/axe.min.js'), 'utf8');
+const only = option('only')?.split(',');
+const widths = option('widths')?.split(',').map(Number);
+const shots = option('shots');
+if (shots) mkdirSync(shots, { recursive: true });
+
+const server = option('url') ? null : await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'silent' });
+const url = option('url') || `http://127.0.0.1:${server.httpServer.address().port}/`;
+const chrome = await launchChrome();
+const findings = new Map();
+let checked = 0;
+
+try {
+  for (const viewport of VIEWPORTS.filter(({ width }) => !widths || widths.includes(width))) {
+    for (const [state, setup] of Object.entries(STATES).filter(([key]) => !only || only.includes(key))) {
+      const page = await chrome.page(viewport);
+      await page.call('Page.navigate', { url });
+      for (let attempt = 0; attempt < 100 && !(await page.run(`!!document.querySelector('[data-doc-id]')`)); attempt++) await sleep(50);
+      await page.run(setup);
+      await sleep(350);
+      const issues = await page.run(`(${measure})(${JSON.stringify(viewport)})`);
+
+      await page.run(axe);
+      const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
+        .then(({ violations }) => violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, any }) => ({ target: target.join(' '), detail: any[0]?.message.slice(0, 150) || '' })) })))`);
+      for (const { id, nodes } of violations) for (const { target, detail } of nodes) issues.push({ check: `axe:${id}`, target, detail });
+      if (shots) {
+        const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
+        writeFileSync(join(shots, `${state}-${viewport.width}.png`), Buffer.from(data, 'base64'));
+      }
+
+      if (!viewport.touch) {
+        const seen = new Set();
+        for (let step = 0; step < 90; step++) {
+          for (const event of ['keyDown', 'keyUp']) await page.call('Input.dispatchKeyEvent', { type: event, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+          const focus = await page.run(`(${measureFocus})()`);
+          if (!focus) continue;
+          if (seen.has(focus.key)) break;
+          seen.add(focus.key);
+          if (!focus.ring) issues.push({ check: 'focus-ring', target: focus.key, detail: 'no visible ring' });
+          else if (focus.contrast < 3) issues.push({ check: 'focus-ring', target: focus.key, detail: `contrast ${focus.contrast} < 3` });
+          if (!focus.visible) issues.push({ check: 'focus-hidden', target: focus.key, detail: 'focused outside the viewport' });
+        }
+      }
+      for (const error of page.errors) issues.push({ check: 'script-error', target: 'page', detail: error.split('\n')[0] });
+      for (const { check, target, detail } of issues) {
+        const key = `${check}\t${target}`;
+        const entry = findings.get(key) || { detail, places: [] };
+        entry.places.push(`${state}@${viewport.width}`);
+        findings.set(key, entry);
+      }
+      checked += 1;
+      await page.close();
+    }
+  }
+} finally {
+  await chrome.close();
+  await server?.close();
+}
+
+const byCheck = Object.groupBy([...findings].map(([key, entry]) => ({ check: key.split('\t')[0], target: key.split('\t')[1], ...entry })), ({ check }) => check);
+for (const [check, entries] of Object.entries(byCheck)) {
+  console.log(`\n${check}: ${entries.length}`);
+  for (const { target, detail, places } of entries) console.log(`  ${target}  ${detail}  [${places.length}: ${places.slice(0, 3).join(', ')}]`);
+}
+console.log(`\n${checked} screens checked, ${findings.size} different problems.`);
+process.exit(findings.size ? 1 : 0);

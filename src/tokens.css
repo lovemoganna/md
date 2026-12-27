@@ -1,0 +1,127 @@
+/* Design tokens: the only place for interface colours, type, spacing and sizes.
+   Components read the semantic and component layers, never the reference layer.
+   DESIGN.md explains the rules and test/designTokens.test.js enforces them. */
+
+/* Reference: raw values without a meaning. */
+:root {
+  --ref-green-950: #132e28;
+  --ref-green-900: #183a32;
+  --ref-green-800: #223f36;
+  --ref-green-700: #2f5145;
+  --ref-green-600: #2d6455;
+  --ref-green-400: #779581;
+  --ref-green-200: #c2d0c6;
+  --ref-green-100: #e7efe9;
+  --ref-lime-200: #d7e9bc;
+  --ref-lime-100: #ebf4de;
+  --ref-paper-0: #ffffff;
+  --ref-paper-50: #fcfcf7;
+  --ref-paper-100: #f9faf6;
+  --ref-paper-200: #ebeee7;
+  --ref-paper-300: #dce1d8;
+  --ref-paper-400: #d1d9ce;
+  --ref-gray-500: #7b8880;
+  --ref-gray-600: #58655e;
+  --ref-gray-700: #48574f;
+  --ref-gray-900: #202d28;
+  --ref-red-700: #963b28;
+  --ref-font-sans: "Inter", -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+  --ref-font-serif: "Noto Serif SC", "Songti SC", SimSun, serif;
+  --ref-font-mono: "JetBrains Mono", "SFMono-Regular", Consolas, "PingFang SC", "Microsoft YaHei", monospace;
+}
+
+/* Semantic: what a value is for. */
+:root {
+  --bg-app: var(--ref-paper-100);
+  --bg-panel: var(--ref-paper-100);
+  --bg-editor: var(--ref-paper-50);
+  --bg-canvas: var(--ref-paper-200);
+  --bg-control: var(--ref-paper-0);
+  --bg-hover: var(--ref-paper-200);
+  --bg-selected: var(--ref-green-100);
+  --bg-inverse: var(--ref-green-950);
+  --bg-inverse-raised: var(--ref-green-800);
+  --bg-inverse-hover: var(--ref-green-700);
+  --bg-primary: var(--ref-green-900);
+  --bg-primary-hover: var(--ref-green-600);
+  --bg-highlight: var(--ref-lime-200);
+  --bg-highlight-hover: var(--ref-lime-100);
+  --bg-scrim: #102c2280;
+
+  --text-primary: var(--ref-gray-900);
+  --text-secondary: var(--ref-gray-700);
+  --text-muted: var(--ref-gray-600);
+  --text-strong: var(--ref-green-900);
+  --text-accent: var(--ref-green-600);
+  --text-danger: var(--ref-red-700);
+  --text-inverse: var(--ref-paper-100);
+  --text-inverse-muted: var(--ref-green-200);
+
+  --border-light: var(--ref-paper-300);
+  --border-control: var(--ref-paper-400);
+  --border-field: var(--ref-gray-500);
+  --border-active: var(--ref-green-600);
+  --border-inverse: var(--ref-green-400);
+  --focus-ring: var(--ref-green-600);
+  --focus-ring-inverse: var(--ref-lime-200);
+  --scrollbar: #7b888066;
+  --scrollbar-hover: #58655e99;
+
+  --type-caption: 400 12px/16px var(--ref-font-sans);
+  --type-caption-strong: 600 12px/16px var(--ref-font-sans);
+  --type-body: 400 14px/20px var(--ref-font-sans);
+  --type-body-strong: 600 14px/20px var(--ref-font-sans);
+  --type-heading: 700 16px/22px var(--ref-font-serif);
+  --type-title: 700 20px/26px var(--ref-font-serif);
+  --type-brand: 700 24px/32px var(--ref-font-serif);
+  --type-data: 500 12px/16px var(--ref-font-mono);
+
+  --space-2: 2px;
+  --space-4: 4px;
+  --space-6: 6px;
+  --space-8: 8px;
+  --space-10: 10px;
+  --space-12: 12px;
+  --space-16: 16px;
+  --space-20: 20px;
+  --space-24: 24px;
+  --space-32: 32px;
+
+  --radius-control: 4px;
+  --radius-container: 8px;
+  --radius-sheet: 12px;
+  --radius-round: 999px;
+
+  --shadow-raised: 0 1px 2px #142d251f;
+  --shadow-overlay: 0 0 28px #142d252e;
+  --shadow-dialog: 0 20px 65px #132e2840;
+
+  --layer-toolbar: 6;
+  --layer-sheet: 11;
+  --layer-scrim: 12;
+  --layer-panel: 13;
+  --layer-toast: 200;
+
+  --opacity-disabled: .5;
+  --motion-fast: 160ms cubic-bezier(.22, 1, .36, 1);
+}
+
+/* Component: sizes that change with the input device. */
+:root {
+  --control-height: 32px;
+  --control-height-nested: 28px;
+  --bar-height: 56px;
+  --type-field: var(--type-body);
+  --type-editor: 400 14px/26px var(--ref-font-mono);
+  --field-chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='14' viewBox='0 0 24 24' fill='none' stroke='%2358655e' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+}
+
+/* iOS zooms the page when a field below 16px gets focus. */
+@media (pointer: coarse), (max-width: 759px) {
+  :root {
+    --control-height: 44px;
+    --control-height-nested: 44px;
+    --type-field: 400 16px/22px var(--ref-font-sans);
+    --type-editor: 400 16px/30px var(--ref-font-mono);
+  }
+}

@@ -2,7 +2,9 @@
 // WeChat Markdown Studio — Main Controller & MECE Customization Engine
 // ============================================================================
 
+import './tokens.css';
 import './style.css';
+import './preview.css';
 import {
   THEME_PRESETS,
   FONT_FAMILIES,
@@ -286,6 +288,8 @@ const dom = {
 
   toastRoot: document.getElementById('toast-root'),
 };
+
+const iconMarkup = (name) => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
 
 function showToast(message) {
   const item = document.createElement('div');
@@ -612,7 +616,7 @@ function renderUserPresetsList() {
     remove.type = 'button';
     remove.dataset.delUserPreset = preset.id;
     remove.setAttribute('aria-label', `删除样式 ${preset.name}`);
-    remove.textContent = '×';
+    remove.innerHTML = iconMarkup('trash');
     row.append(apply, remove);
     return row;
   });
@@ -814,10 +818,10 @@ function renderDocList() {
     if (state.docs.length > 1) {
       const remove = document.createElement('button');
       remove.type = 'button';
-      remove.className = 'panel-close doc-item-del';
+      remove.className = 'panel-close';
       remove.dataset.delDocId = doc.id;
       remove.setAttribute('aria-label', `删除文稿 ${title.textContent}`);
-      remove.textContent = '×';
+      remove.innerHTML = iconMarkup('trash');
       row.append(remove);
     }
     return row;
@@ -829,7 +833,7 @@ function renderTocList(toc) {
   if (!dom.tocListContainer) return;
   dom.tocCountBadge.textContent = String(toc.length);
   if (toc.length === 0) {
-    dom.tocListContainer.innerHTML = `<div style="font-size: 12px; color: #A1A1AA; padding: 6px;">暂无标题结构</div>`;
+    dom.tocListContainer.innerHTML = `<p class="toc-empty">暂无标题结构</p>`;
     return;
   }
   dom.tocListContainer.replaceChildren(...toc.map((item) => {
@@ -2430,7 +2434,7 @@ function updatePreviewZoom(keepPosition = false) {
 }
 
 function updateCanvasSimulationClasses() {
-  const classes = [`wechat-canvas-card`, `width-${state.deviceWidth}`];
+  const classes = ['wechat-canvas-card'];
   if (state.simChrome) classes.push('with-wechat-chrome');
   if (state.simDark) classes.push('wechat-dark-sim');
   dom.canvasCard.className = classes.join(' ');

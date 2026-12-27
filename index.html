@@ -10,39 +10,43 @@
   <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 </head>
 <body>
+  <svg class="hidden">
+    <symbol id="icon-panel" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18"/></symbol>
+    <symbol id="icon-pen" viewBox="0 0 24 24"><path d="m12 19 7-7 3 3-7 7-3-3z"/><path d="m18 13-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"/><path d="m2 2 7.586 7.586"/><circle cx="11" cy="11" r="2"/></symbol>
+    <symbol id="icon-columns" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M12 3v18"/></symbol>
+    <symbol id="icon-sliders" viewBox="0 0 24 24"><path d="M3 7h10M19 7h2M3 17h2M11 17h10"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></symbol>
+    <symbol id="icon-phone" viewBox="0 0 24 24"><rect x="5" y="2" width="14" height="20" rx="2"/><path d="M12 18h.01"/></symbol>
+    <symbol id="icon-up" viewBox="0 0 24 24"><path d="M12 19V5M5 12l7-7 7 7"/></symbol>
+    <symbol id="icon-down" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+    <symbol id="icon-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
+    <symbol id="icon-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
+    <symbol id="icon-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/></symbol>
+  </svg>
   <div id="app-shell" class="app-shell mode-split drawer-closed">
     <header class="top-navbar">
       <div class="brand-group">
         <button type="button" id="btn-toggle-sidebar" class="sidebar-trigger-btn" aria-label="文稿与大纲" aria-controls="doc-outline-sidebar" aria-expanded="false" title="文稿与大纲">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <rect x="3" y="3" width="18" height="18" rx="2"/>
-            <line x1="9" y1="3" x2="9" y2="21"/>
-          </svg>
+          <svg class="icon" aria-hidden="true"><use href="#icon-panel"/></svg>
         </button>
         <div class="brand-logo" aria-hidden="true">
-          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M12 19l7-7 3 3-7 7-3-3z"></path>
-            <path d="M18 13l-1.5-7.5L2 2l3.5 14.5L13 18l5-5z"></path>
-            <path d="M2 2l7.586 7.586"></path>
-            <circle cx="11" cy="11" r="2"></circle>
-          </svg>
+          <svg class="icon" aria-hidden="true"><use href="#icon-pen"/></svg>
         </div>
-        <div class="brand-titles">
-          <span class="brand-name">墨韵<span class="brand-subtitle">公众号排版工作台</span></span>
-        </div>
+                  <h1 class="brand-name">墨韵 <span class="brand-subtitle">公众号排版工作台</span></h1>
       </div>
 
       <div class="center-controls">
         <div class="view-mode-switcher" role="group" aria-label="工作区">
           <button type="button" id="btn-view-split" class="view-tab active" aria-pressed="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="3" width="18" height="18" rx="2"/><line x1="12" y1="3" x2="12" y2="21"/></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-columns"/></svg>
             <span>写作</span>
           </button>
           <button type="button" id="btn-toggle-style-drawer" class="view-tab" aria-controls="style-drawer" aria-pressed="false">
+            <svg class="icon" aria-hidden="true"><use href="#icon-sliders"/></svg>
             <span>排版</span>
           </button>
           <button type="button" id="btn-view-preview" class="view-tab" aria-pressed="false">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="5" y="2" width="14" height="20" rx="2"/><line x1="12" y1="18" x2="12.01" y2="18"/></svg>
+            <svg class="icon" aria-hidden="true"><use href="#icon-phone"/></svg>
             <span>预览</span>
           </button>
         </div>
@@ -68,39 +72,38 @@
     <main class="workspace-grid">
       <!-- Collapsible Left Navigation Sidebar: Multi-Document Drafts & Live TOC Outline -->
       <div id="workspace-scrim" class="workspace-scrim hidden"></div>
-      <aside id="doc-outline-sidebar" class="doc-outline-sidebar hidden" aria-label="文稿与大纲">
-        <div class="pane-head sheet-head"><span class="pane-title">文稿与大纲</span><button type="button" class="panel-close" data-close-panel aria-label="关闭文稿与大纲">×</button></div>
+      <div id="doc-outline-sidebar" class="doc-outline-sidebar hidden" role="dialog" aria-modal="true" aria-label="文稿与大纲">
+        <div class="pane-head sheet-head"><h2 class="pane-title">文稿与大纲</h2><button type="button" class="panel-close" data-close-panel aria-label="关闭文稿与大纲"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></div>
         <div class="sidebar-section">
           <div class="sidebar-head">
-            <span>文稿库</span>
+            <h3>文稿库</h3>
             <button type="button" id="btn-new-doc" class="mini-action-btn" title="新建空白文稿">+ 新建</button>
           </div>
           <div id="doc-list-container" class="doc-list-container"></div>
         </div>
-        <div class="sidebar-section flex-1">
+        <div class="sidebar-section">
           <div class="sidebar-head">
-            <span>文章目录大纲</span>
+            <h3>文章目录大纲</h3>
             <span id="toc-count-badge" class="toc-count-badge">0</span>
           </div>
           <div id="toc-list-container" class="toc-list-container"></div>
         </div>
-      </aside>
+      </div>
 
       <!-- Left Pane: Markdown Editor + Quick Insert Toolbar -->
       <section id="editor-pane" class="editor-pane" aria-label="Markdown 编辑器">
-        <div class="pane-head editor-head"><div class="editor-identity"><span class="pane-label">MARKDOWN</span><h1 id="active-doc-title" class="pane-title"></h1></div><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
+        <div class="pane-head editor-head"><h2 id="active-doc-title" class="pane-title"></h2><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
         <input type="file" id="file-import-input" accept=".md,.markdown,.txt,.org" hidden />
         <div class="editor-toolbar" role="group" aria-label="Markdown 写作工具">
           <div class="toolbar-left">
             <button type="button" data-md="bold" class="md-tool-btn" aria-label="加粗" title="加粗"><strong>B</strong></button>
             <button type="button" data-md="italic" class="md-tool-btn" aria-label="斜体" title="斜体"><em>I</em></button>
             <button type="button" data-md="highlight" class="md-tool-btn" title="荧光高亮 (==文字==)">高亮</button>
-            <button type="button" data-md="h2" class="md-tool-btn" aria-label="二级标题" title="二级标题">H2</button>
-            <button type="button" data-md="h3" class="md-tool-btn" aria-label="三级标题" title="三级标题">H3</button>
-            <span class="toolbar-divider" aria-hidden="true"></span>
+            <button type="button" data-md="h2" class="md-tool-btn" aria-label="H2 二级标题" title="二级标题">H2</button>
+            <button type="button" data-md="h3" class="md-tool-btn" aria-label="H3 三级标题" title="三级标题">H3</button>
           </div>
           <details id="editor-more" class="editor-more">
-            <summary>插入 <span aria-hidden="true">⌄</span></summary>
+            <summary>插入 <svg class="icon" aria-hidden="true"><use href="#icon-down"/></svg></summary>
             <div class="editor-more-options">
             <button type="button" data-md="callout" class="md-tool-btn" title="插入微信高颜值提示卡 ([!TIP])">提示卡</button>
             <button type="button" data-md="quote" class="md-tool-btn" title="插入引用">引用</button>
@@ -122,13 +125,13 @@
             placeholder="在此输入或粘贴 Markdown 内容..."
           ></textarea>
         </div>
-        <footer class="editor-status"><span id="doc-save-status"></span><span id="doc-stats-pill" class="doc-stats-pill"></span></footer>
+        <footer class="editor-status"><span id="doc-save-status"></span><span id="doc-stats-pill"></span></footer>
       </section>
 
       <!-- Center Pane: WeChat Live Preview Canvas -->
       <section id="preview-pane" class="preview-pane" aria-label="文章预览">
         <div class="pane-head preview-head">
-          <div class="preview-identity"><span class="pane-title">文章预览</span><span id="preview-dimensions"></span></div>
+          <div class="preview-identity"><h2 class="pane-title">文章预览</h2><span id="preview-dimensions"></span></div>
           <div class="preview-controls">
         <div class="device-width-switcher" role="group" aria-label="预览画布宽度">
           <button type="button" data-width="mobile" class="device-btn active" title="最大 420 px">手机</button>
@@ -144,7 +147,7 @@
               <button type="button" id="btn-zoom-out" class="device-btn" aria-label="缩小校样" title="缩小校样（−）">−</button>
               <button type="button" id="btn-zoom-reset" class="device-btn zoom-value" aria-label="恢复 100% 缩放" title="恢复 100%（0）">100%</button>
               <button type="button" id="btn-zoom-in" class="device-btn" aria-label="放大校样" title="放大校样（+）">+</button>
-              <button type="button" id="btn-zoom-fit" class="device-btn zoom-fit" aria-label="适应宽度" aria-pressed="false" title="适应校样区域的宽度">适宽</button>
+              <button type="button" id="btn-zoom-fit" class="device-btn" aria-label="适宽，适应校样区域的宽度" aria-pressed="false" title="适应校样区域的宽度">适宽</button>
               <span id="preview-zoom-status" class="sr-only" role="status"></span>
             </div>
           </div>
@@ -155,7 +158,7 @@
         </div>
         <div id="preview-scroll-container" class="preview-scroll-container" tabindex="0" role="region" aria-label="排版画布">
           <div id="preview-zoom-stage" class="preview-zoom-stage">
-            <div id="wechat-canvas-card" class="wechat-canvas-card width-mobile">
+            <div id="wechat-canvas-card" class="wechat-canvas-card">
               <!-- Optional Simulated WeChat Official Account Phone Top Chrome -->
               <div id="wechat-sim-header" class="wechat-sim-header hidden">
                 <div class="sim-status-bar">
@@ -186,20 +189,17 @@
         </div>
 
         <button type="button" id="btn-scroll-top" class="floating-up-btn hidden" title="回到顶部" aria-label="回到顶部">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-            <line x1="12" y1="19" x2="12" y2="5"></line>
-            <polyline points="5 12 12 5 19 12"></polyline>
-          </svg>
+          <svg class="icon" aria-hidden="true"><use href="#icon-up"/></svg>
         </button>
       </section>
 
       <!-- Right Pane: High-Customization Style Studio Panel (MECE 4-Category Architecture) -->
       <aside id="style-drawer" class="style-drawer" aria-label="文章样式">
         <div class="pane-head sheet-head">
-          <span class="pane-title">文章样式</span>
+          <h2 class="pane-title">文章样式</h2>
           <div class="inspector-actions">
             <button type="button" id="btn-compare-style" class="proof-compare" aria-pressed="false" title="查看本次排版开始时的样式" disabled>对照原样</button>
-            <button type="button" class="panel-close" data-close-panel aria-label="关闭文章样式">×</button>
+            <button type="button" class="panel-close" data-close-panel aria-label="关闭文章样式"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
           </div>
         </div>
         <div class="style-category-bar" role="group" aria-label="样式设置分类">
@@ -229,25 +229,25 @@
             <!-- 1. 主题 (Theme) -->
             <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">主题</span>
+                <h3 class="style-label">主题</h3>
                 <button type="button" id="btn-reset-style" class="text-link-btn" title="重置为当前主题默认样式">重置默认</button>
               </div>
-              <div id="ctrl-theme-main" class="seg-grid cols-3"></div>
-              <button type="button" id="btn-explore-themes" aria-controls="gallery-themes-box" aria-expanded="false" class="explore-themes-trigger">
+              <div id="ctrl-theme-main" class="seg-grid cols-3" role="group" aria-label="主题"></div>
+              <button type="button" id="btn-explore-themes" aria-controls="gallery-themes-box" aria-expanded="false" class="text-link-btn">
                 <span>更多主题</span>
               </button>
-              <div id="gallery-themes-box" class="gallery-themes-box hidden">
-                <div id="ctrl-theme-gallery" class="seg-grid cols-5"></div>
+              <div id="gallery-themes-box" class="hidden">
+                <div id="ctrl-theme-gallery" class="seg-grid cols-3" role="group" aria-label="更多主题"></div>
               </div>
               <p id="theme-subtitle-hint" class="theme-subtitle-hint"></p>
             </div>
 
             <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">默认字体</span>
+                <h3 class="style-label">默认字体</h3>
                 <button type="button" id="btn-reset-comp-fonts" class="text-link-btn">重置字体覆盖</button>
               </div>
-              <div id="ctrl-font-family" class="seg-grid cols-4"></div>
+              <div id="ctrl-font-family" class="seg-grid cols-4" role="group" aria-label="默认字体"></div>
               <label class="component-field"><span>正文与列表字体</span><span class="select-wrap"><select data-comp-font-select="body"></select></span></label>
               <label class="component-field"><span>图注与脚注字体</span><span class="select-wrap"><select data-comp-font-select="caption"></select></span></label>
               <details class="local-font">
@@ -258,20 +258,20 @@
 
             <!-- 3. 字号 (Font Size) -->
             <div class="style-section">
-              <div class="style-label">字号</div>
-              <div id="ctrl-font-size" class="seg-grid cols-5"></div>
+              <h3 class="style-label">字号</h3>
+              <div id="ctrl-font-size" class="seg-grid cols-5" role="group" aria-label="字号"></div>
             </div>
 
             <!-- 4. 行距 (Line Height) -->
             <div class="style-section">
-              <div class="style-label">行距</div>
-              <div id="ctrl-line-height" class="seg-grid cols-5"></div>
+              <h3 class="style-label">行距</h3>
+              <div id="ctrl-line-height" class="seg-grid cols-5" role="group" aria-label="行距"></div>
             </div>
 
             <!-- 5. 段间距 (Paragraph Spacing) -->
             <div class="style-section">
-              <div class="style-label">段间距</div>
-              <div id="ctrl-para-spacing" class="seg-grid cols-5"></div>
+              <h3 class="style-label">段间距</h3>
+              <div id="ctrl-para-spacing" class="seg-grid cols-5" role="group" aria-label="段间距"></div>
             </div>
 
             <div class="style-section">
@@ -281,13 +281,13 @@
 
             <!-- 8. 主题色 (Theme Color Swatches) -->
             <div class="style-section">
-              <div class="style-label">主题色</div>
-              <div id="ctrl-color-swatches" class="seg-grid cols-3 swatch-grid"></div>
+              <h3 class="style-label">主题色</h3>
+              <div id="ctrl-color-swatches" class="seg-grid cols-3" role="group" aria-label="主题色"></div>
             </div>
 
             <!-- 9. 自定义色 (Custom Color Picker) -->
             <div class="style-section">
-              <div class="style-label">自定义色</div>
+              <h3 class="style-label">自定义色</h3>
               <div class="custom-color-row">
                 <label class="color-well-wrap" for="input-custom-color" title="点击选择任意自定义主题色">
                   <input type="color" id="input-custom-color" value="#232629" />
@@ -322,9 +322,9 @@
               </div>
             </div>
             <div id="component-occurrences" role="group" aria-label="文稿里的组件位置" hidden>
-              <button type="button" id="btn-component-previous" class="proof-compare" aria-label="上一处组件">‹</button>
+              <button type="button" id="btn-component-previous" class="proof-compare" aria-label="上一处组件"><svg class="icon" aria-hidden="true"><use href="#icon-left"/></svg></button>
               <span id="component-position" role="status"></span>
-              <button type="button" id="btn-component-next" class="proof-compare" aria-label="下一处组件">›</button>
+              <button type="button" id="btn-component-next" class="proof-compare" aria-label="下一处组件"><svg class="icon" aria-hidden="true"><use href="#icon-right"/></svg></button>
             </div>
             <section class="component-settings" id="component-heading" data-component-panel="heading" aria-labelledby="component-title-heading">
               <h3 id="component-title-heading">标题</h3>
@@ -397,50 +397,50 @@
           <div class="style-cat-group hidden" data-cat-group="brand">
             <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">头尾名片专属字体</span>
+                <h3 class="style-label">头尾名片专属字体</h3>
               </div>
-              <div class="select-wrap full-width">
+              <div class="select-wrap">
                 <select data-comp-font-select="brand" aria-label="选择头尾品牌名片专属字体"></select>
               </div>
             </div>
-            <div class="style-section brand-card-box">
+            <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">文首原创导读栏</span>
+                <h3 class="style-label">文首原创导读栏</h3>
                 <button type="button" id="toggle-header-card" class="chip-toggle">开启文首栏</button>
               </div>
               <div id="header-card-fields" class="brand-fields-grid hidden">
                 <div class="field-item">
-                  <label>栏目标签</label>
+                  <label for="input-header-tag">栏目标签</label>
                   <input type="text" id="input-header-tag" value="原创 · 深度专栏" />
                 </div>
                 <div class="field-item">
-                  <label>作者署名</label>
+                  <label for="input-header-author">作者署名</label>
                   <input type="text" id="input-header-author" value="墨韵实验室" />
                 </div>
-                <div class="field-item">
-                  <label>公众号名</label>
+                <div class="field-item full">
+                  <label for="input-header-account">公众号名</label>
                   <input type="text" id="input-header-account" value="WeChat Studio" />
                 </div>
               </div>
             </div>
 
-            <div class="style-section brand-card-box">
+            <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">文末专栏名片与关注尾卡</span>
+                <h3 class="style-label">文末专栏名片与关注尾卡</h3>
                 <button type="button" id="toggle-footer-card" class="chip-toggle">开启文末卡</button>
               </div>
               <div id="footer-card-fields" class="brand-fields-grid hidden">
-                <div id="ctrl-footer-style" class="seg-grid cols-3" style="margin-bottom: 8px;"></div>
+                <div id="ctrl-footer-style" class="seg-grid cols-3 full" role="group" aria-label="文末卡样式"></div>
                 <div class="field-item full">
-                  <label>专栏主标题</label>
+                  <label for="input-footer-title">专栏主标题</label>
                   <input type="text" id="input-footer-title" value="墨韵 · 数字化排版美学实验室" />
                 </div>
                 <div class="field-item full">
-                  <label>专栏简介</label>
+                  <label for="input-footer-desc">专栏简介</label>
                   <input type="text" id="input-footer-desc" value="专注高审美技术写作、数据工程与设计系统研究。欢迎星标公众号，不错过每一篇深度长文。" />
                 </div>
                 <div class="field-item full">
-                  <label>互动引导语</label>
+                  <label for="input-footer-cta">互动引导语</label>
                   <input type="text" id="input-footer-cta" value="点个「在看」与「赞」，分享给同行朋友" />
                 </div>
               </div>
@@ -450,7 +450,7 @@
           <!-- ================= [Category: advanced] 自定义主题库与 CSS ================= -->
           <div class="style-cat-group hidden" data-cat-group="advanced">
             <div class="style-section">
-              <div class="style-label">新文稿默认样式</div>
+              <h3 class="style-label">新文稿默认样式</h3>
               <div class="toggle-chips-grid">
                 <button type="button" id="btn-set-default-style" class="chip-toggle">将当前样式设为默认</button>
                 <button type="button" id="btn-apply-default-style" class="chip-toggle">应用默认到当前文稿</button>
@@ -459,7 +459,7 @@
 
             <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">我的收藏方案库</span>
+                <h3 class="style-label">我的收藏方案库</h3>
                 <button type="button" id="btn-save-user-preset" class="text-link-btn">+ 保存当前配色方案</button>
               </div>
               <div id="user-presets-list" class="user-presets-list"></div>
@@ -467,11 +467,11 @@
 
             <div class="style-section">
               <div class="style-label-row">
-                <span class="style-label">自定义 CSS 注入</span>
+                <h3 class="style-label">自定义 CSS 注入</h3>
                 <div class="preset-io-btns">
                   <button type="button" id="btn-export-config" class="text-link-btn" title="导出当前全套样式 JSON">导出配置</button>
                   <button type="button" id="btn-import-config" class="text-link-btn" title="导入样式 JSON">导入</button>
-                  <input type="file" id="config-import-input" accept=".json" class="sr-only" />
+                  <input type="file" id="config-import-input" accept=".json" hidden />
                 </div>
               </div>
               <textarea
@@ -488,50 +488,48 @@
     </main>
 
     <!-- Publish / Export Modal (Includes Long-Image Poster Generator) -->
-    <dialog id="publish-modal" class="modal-backdrop" aria-labelledby="modal-title">
-      <div class="modal-card">
-        <div class="modal-head">
-          <h2 id="modal-title">导出文章</h2>
-          <button type="button" id="btn-close-modal" class="modal-close-btn" aria-label="关闭">✕</button>
+    <dialog id="publish-modal" aria-labelledby="modal-title">
+      <div class="modal-head">
+        <h2 id="modal-title">导出文章</h2>
+        <button type="button" id="btn-close-modal" class="panel-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+      </div>
+      <div class="modal-body">
+        <div class="delivery-document">
+          <strong id="delivery-title"></strong>
+          <span id="delivery-meta"></span>
         </div>
-        <div class="modal-body">
-          <div class="delivery-document">
-            <strong id="delivery-title"></strong>
-            <span id="delivery-meta"></span>
-          </div>
-          <div class="delivery-copy">
-            <button type="button" id="modal-btn-copy-rich" class="modal-action-card primary">
-              <strong>复制公众号排版</strong>
-              <span>附上外链地址，代码可长按选择并保留原始缩进</span>
-            </button>
-            <button type="button" id="modal-btn-copy-native-code" class="modal-action-card" hidden>
-              <strong>复制排版，使用微信代码块</strong>
-              <span>交给微信渲染代码块，保留换行与缩进</span>
-            </button>
-            <button type="button" id="modal-btn-copy-html" class="text-link-btn">复制 HTML 源码</button>
-            <p id="modal-content-note" class="delivery-note" hidden></p>
-            <p id="modal-image-note" class="delivery-note" hidden></p>
-            <p id="modal-external-link-note" class="delivery-note" hidden>正文外链需要已认证并开通微信支付的服务号。其他账号的读者可长按文末网址复制，最重要的一个链接可以填到公众号后台的「原文链接」。</p>
-          </div>
-          <div class="delivery-files">
-            <h3>下载文件</h3>
-            <button type="button" id="modal-btn-export-poster" class="delivery-file">
-              <span class="delivery-file-label"><strong>预览长图</strong><span id="delivery-poster-meta">保留当前预览外观</span></span>
-              <span class="delivery-format">PNG</span>
-            </button>
-            <button type="button" id="modal-btn-download-html" class="delivery-file">
-              <span class="delivery-file-label"><strong>独立网页</strong><span>支持离线阅读和复制代码</span></span>
-              <span class="delivery-format">HTML</span>
-            </button>
-            <button type="button" id="modal-btn-download-md" class="delivery-file">
-              <span class="delivery-file-label"><strong>Markdown 原稿</strong><span>保留可编辑源文稿</span></span>
-              <span class="delivery-format">MD</span>
-            </button>
-            <button type="button" id="modal-btn-export-json" class="delivery-file">
-              <span class="delivery-file-label"><strong>样式配置</strong><span>可导回样式面板</span></span>
-              <span class="delivery-format">JSON</span>
-            </button>
-          </div>
+        <div class="delivery-copy">
+          <button type="button" id="modal-btn-copy-rich" class="modal-action-card primary">
+            <strong>复制公众号排版</strong>
+            <span>附上外链地址，代码可长按选择并保留原始缩进</span>
+          </button>
+          <button type="button" id="modal-btn-copy-native-code" class="modal-action-card" hidden>
+            <strong>复制排版，使用微信代码块</strong>
+            <span>交给微信渲染代码块，保留换行与缩进</span>
+          </button>
+          <button type="button" id="modal-btn-copy-html" class="text-link-btn">复制 HTML 源码</button>
+          <p id="modal-content-note" class="delivery-note" hidden></p>
+          <p id="modal-image-note" class="delivery-note" hidden></p>
+          <p id="modal-external-link-note" class="delivery-note" hidden>正文外链需要已认证并开通微信支付的服务号。其他账号的读者可长按文末网址复制，最重要的一个链接可以填到公众号后台的「原文链接」。</p>
+        </div>
+        <div class="delivery-files">
+          <h3>下载文件</h3>
+          <button type="button" id="modal-btn-export-poster" class="delivery-file">
+            <span class="delivery-file-label"><strong>预览长图</strong><span id="delivery-poster-meta">保留当前预览外观</span></span>
+            <span class="delivery-format">PNG</span>
+          </button>
+          <button type="button" id="modal-btn-download-html" class="delivery-file">
+            <span class="delivery-file-label"><strong>独立网页</strong><span>支持离线阅读和复制代码</span></span>
+            <span class="delivery-format">HTML</span>
+          </button>
+          <button type="button" id="modal-btn-download-md" class="delivery-file">
+            <span class="delivery-file-label"><strong>Markdown 原稿</strong><span>保留可编辑源文稿</span></span>
+            <span class="delivery-format">MD</span>
+          </button>
+          <button type="button" id="modal-btn-export-json" class="delivery-file">
+            <span class="delivery-file-label"><strong>样式配置</strong><span>可导回样式面板</span></span>
+            <span class="delivery-format">JSON</span>
+          </button>
         </div>
       </div>
     </dialog>
