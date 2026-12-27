@@ -1,12 +1,11 @@
 // ============================================================================
 // WeChat Inline-Style Markdown Renderer (MECE Enhanced Edition)
-// Supports: Per-Component Custom Fonts, Callout Alerts, KaTeX Math,
+// Supports: Per-Component Custom Fonts, Callout Alerts, SVG Math,
 // Highlight Marks, Task Lists, 4 Table Styles, 4 Divider Styles,
 // 3 Image Frames, WeChat Header & Footer Cards
 // ============================================================================
 
 import { Marked } from 'marked';
-import katex from 'katex';
 import {
   THEME_PRESETS,
   CODE_THEMES,
@@ -158,27 +157,46 @@ function formatCodeBlockPipeTables(escapedHtml, codeFontCss, codeFontSize, fgCol
 
   return out.join('\n');
 }
+// Text that spacing must not touch: code, math, link targets, URLs and tags.
+const verbatimBlocks = /((?:^|\n) {0,3}(`{3,}|~{3,})[^\n]*(?:\n[\s\S]*?)?(?:\n {0,3}\2[`~]*[ \t]*(?=\n|$)|$)|(`+)(?!`)(?:(?!\n[ \t]*\n)[\s\S])*?[^`]\3(?!`)|\$\$[\s\S]*?\$\$|\$[^$\n]+\$|\\\([\s\S]*?\\\)|\\\[[\s\S]*?\\\])/;
+const verbatimInline = /\]\([^)\n]*\)|\]\[[^\]\n]*\]|\[\^[^\]\n]+\]|<[^>\n]+>|(?:https?:\/\/|www\.)[^\s<>"'，。；、！？）》」』]+|^ {0,3}\[[^\]\n]+\]:[^\n]*$/m;
+const linkLabel = /^ {0,3}\[([^\]\n]+)\]:/gm;
+
+function replaceOutside(text, pattern, transform) {
+  let output = '';
+  let end = 0;
+  for (const match of text.matchAll(new RegExp(pattern, `g${pattern.flags}`))) {
+    output += transform(text.slice(end, match.index)) + match[0];
+    end = match.index + match[0].length;
+  }
+  return output + transform(text.slice(end));
+}
+
 export function applyPanguSpacing(markdown) {
-  if (!markdown) return '';
-  // First normalize any Org-mode accidental <sub>identifier</sub> back to _identifier
-  const normalized = normalizeOrgSubscripts(markdown);
-  const parts = normalized.split(
-    /(```[\s\S]*?```|`[^`\n]+`|\$\$[\s\S]*?\$\$|\$[^$\n]+\$)/g
-  );
-  return parts
-    .map((segment, index) => {
-      if (index % 2 === 1) return segment;
-      return segment
-        .replace(/([\u4e00-\u9fa5])([A-Za-z0-9])/g, '$1 $2')
-        .replace(/([A-Za-z0-9])([\u4e00-\u9fa5])/g, '$1 $2');
-    })
-    .join('');
+  const source = markdown || '';
+  // Uses such as [label] must keep matching their definition.
+  const labels = [...source.matchAll(linkLabel)].map(([, label]) => `\\[${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]`);
+  const verbatim = new RegExp([verbatimInline.source, ...labels].join('|'), 'im');
+  return replaceOutside(source, verbatimBlocks, (prose) =>
+    replaceOutside(normalizeOrgSubscripts(prose), verbatim, (text) => text
+      .replace(/([\u4e00-\u9fa5])([A-Za-z0-9])/g, '$1 $2')
+      .replace(/([A-Za-z0-9])([\u4e00-\u9fa5])/g, '$1 $2')));
 }
 
 /**
  * Fix Org-mode / rich-editor exported `word<sub>part</sub>` back into `word_part`
  * and strip empty Org-mode anchor lines `<a id="org..."></a>` that create dead gaps in WeChat
  */
+// H<sub>2</sub>O and x<sub>1</sub> are subscripts, account<sub>id</sub> is an
+// identifier that Org-mode split at its underscore.
+const chemicalFormula = /^\d*(?:(?:A[cglmrstu]|B[aeir]|C[adelorsu]|Eu|F[er]|G[ade]|H[efgo]|I[nr]|Kr|L[aiu]|M[gno]|N[abdei]|Os|P[abdort]|R[abehnu]|S[bceimnr]|T[abehil]|Xe|Yb|Z[nr]|[HBCNOFPSKIUVWY])\d*)+$/;
+
+function isRealSubscript(base, sub) {
+  if (/^\d*[A-Za-z]$/.test(base) && /^\d+$/.test(sub)) return true;
+  if (/^[1-9]\d*$/.test(sub)) return base === 'log' || chemicalFormula.test(base);
+  return (/^[A-Z]$/.test(base) && /^[A-Za-z]{1,3}$/.test(sub)) || (/^[a-z]$/.test(base) && /^[a-z]$/.test(sub));
+}
+
 export function normalizeOrgSubscripts(text) {
   if (!text) return '';
   let result = text;
@@ -187,8 +205,8 @@ export function normalizeOrgSubscripts(text) {
   // 2. Repeat to handle chained identifiers like a<sub>b</sub><sub>c</sub>
   for (let pass = 0; pass < 4; pass++) {
     const next = result.replace(
-      /([A-Za-z0-9_])<sub>([A-Za-z0-9_]+)<\/sub>/gi,
-      '$1_$2'
+      /([A-Za-z0-9_]+)<sub>([A-Za-z0-9_]+)<\/sub>/gi,
+      (match, base, sub) => (isRealSubscript(base, sub) ? match : `${base}_${sub}`)
     );
     if (next === result) break;
     result = next;
@@ -363,9 +381,31 @@ function escapeHtml(value) {
     .replaceAll('>', '&gt;').replaceAll('"', '&quot;');
 }
 
+const entities = { '&lt;': '<', '&gt;': '>', '&quot;': '"', '&#39;': "'", '&amp;': '&' };
+const tokensToText = (tokens) => tokens.map((token) => {
+  if (token.tokens) return tokensToText(token.tokens);
+  if (token.type === 'html') return '';
+  return (token.text ?? token.raw).replace(/&(?:lt|gt|quot|#39|amp);/g, (entity) => entities[entity]);
+}).join('');
+
+// Prose such as \(见附录\) and \[TODO\] uses the same escapes as LaTeX delimiters.
+function isLatex(text, evidence) {
+  if (!text.trim() || text.includes('://')) return false;
+  const tex = text.replaceAll('\\_', '');
+  // Chat assistants write \[ x \] with inner spaces, escaped brackets have none.
+  const padded = /^\s[\s\S]*\s$/.test(text);
+  if (cjkText.test(text.replace(/\\(?:text\w*|math\w+|mbox)\{[^}]*\}/g, ''))) return padded && /\\[A-Za-z]{2}/.test(tex);
+  const prose = /^[A-Za-z ,]+$/.test(tex.trim()) && /[A-Za-z]{3}/.test(tex);
+  if (/\\[A-Za-z]|[^\s\[]\^|^\^\S/.test(tex) && !/^\^\d-/.test(tex)) return true;
+  if (padded) return !prose;
+  if (evidence === 'strict') return /_\{/.test(tex);
+  if (evidence === 'block') return /=|(?:^|[^A-Za-z])[A-Za-z]_/.test(tex);
+  return !prose;
+}
+
 function renderCalloutBlock(
   type,
-  customTitle,
+  customTitleHtml,
   bodyHtml,
   styleState,
   quoteFontCss,
@@ -384,13 +424,13 @@ function renderCalloutBlock(
     CAUTION: { label: '高危警示', color: '#DC2626', bg: '#FEF2F2', icon: '◆' },
   };
   const cfg = palette[type] || palette.NOTE;
-  const titleText = customTitle || cfg.label;
+  const titleHtml = customTitleHtml || cfg.label;
   const calloutVariant = styleState.calloutStyle || 'soft-card';
 
   if (calloutVariant === 'editorial-frame') {
     return `<section class="article-callout" style="margin: ${paraMarginPx + 6}px 0; padding: 14px 16px; background-color: #FFFFFF; border: 1.5px solid ${cfg.color}; border-radius: 8px; box-shadow: 0 4px 12px ${hexToRgba(cfg.color, 0.08)}; font-family: ${quoteFontCss};">
       <div style="margin-bottom: 6px; font-size: 13px; font-weight: 700; color: ${cfg.color}; letter-spacing: 0.03em; display: flex; align-items: center; gap: 6px; font-family: ${quoteFontCss};">
-        <span>${cfg.icon}</span><span>${escapeHtml(titleText)}</span>
+        <span>${cfg.icon}</span><span>${titleHtml}</span>
       </div>
       <div style="color: #333842; font-size: ${styleState.fontSize}; line-height: ${styleState.lineHeight}; font-family: ${quoteFontCss};">${bodyHtml}</div>
     </section>`;
@@ -399,7 +439,7 @@ function renderCalloutBlock(
   if (calloutVariant === 'left-line') {
     return `<section class="article-callout" style="margin: ${paraMarginPx + 6}px 0; padding: 4px 0 4px 14px; border-left: 3.5px solid ${cfg.color}; font-family: ${quoteFontCss};">
       <div style="margin-bottom: 4px; font-size: 13px; font-weight: 700; color: ${cfg.color}; display: flex; align-items: center; gap: 6px; font-family: ${quoteFontCss};">
-        <span>${cfg.icon}</span><span>${escapeHtml(titleText)}</span>
+        <span>${cfg.icon}</span><span>${titleHtml}</span>
       </div>
       <div style="color: #374151; font-size: ${styleState.fontSize}; line-height: ${styleState.lineHeight}; font-family: ${quoteFontCss};">${bodyHtml}</div>
     </section>`;
@@ -407,7 +447,7 @@ function renderCalloutBlock(
 
   return `<section class="article-callout" style="margin: ${paraMarginPx + 6}px 0; padding: 14px 16px; background-color: ${cfg.bg}; border-left: 4px solid ${cfg.color}; border-radius: 0 8px 8px 0; font-family: ${quoteFontCss};">
     <div style="margin-bottom: 6px; font-size: 13px; font-weight: 700; color: ${cfg.color}; display: flex; align-items: center; gap: 6px; font-family: ${quoteFontCss};">
-      <span>${cfg.icon}</span><span>${escapeHtml(titleText)}</span>
+      <span>${cfg.icon}</span><span>${titleHtml}</span>
     </div>
     <div style="color: #333842; font-size: ${styleState.fontSize}; line-height: ${styleState.lineHeight}; font-family: ${quoteFontCss};">${bodyHtml}</div>
   </section>`;
@@ -424,9 +464,9 @@ function renderWeChatHeaderCard(
 ) {
   if (!styleState.enableHeaderCard) return '';
   const primary = styleState.primaryColor || '#232629';
-  const tag = styleState.headerTag || '原创 · 深度专栏';
-  const author = styleState.headerAuthor || '墨韵实验室';
-  const account = styleState.headerAccount || 'WeChat Studio';
+  const tag = escapeHtml(styleState.headerTag || '原创 · 深度专栏');
+  const author = escapeHtml(styleState.headerAuthor || '墨韵实验室');
+  const account = escapeHtml(styleState.headerAccount || 'WeChat Studio');
 
   return `<section class="article-brand article-brand-header" style="margin: 0 0 22px 0; padding: 10px 14px; background-color: ${hexToRgba(primary, 0.05)}; border-radius: 8px; border: 1px solid ${hexToRgba(primary, 0.14)}; font-family: ${brandFontCss}; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: ${brandFontCss};">
@@ -444,12 +484,9 @@ function renderWeChatHeaderCard(
 function renderWeChatFooterCard(styleState, brandFontCss) {
   if (!styleState.enableFooterCard) return '';
   const primary = styleState.primaryColor || '#232629';
-  const title = styleState.footerTitle || '墨韵 · 数字化排版美学实验室';
-  const desc =
-    styleState.footerDesc ||
-    '专注高审美技术写作、数据工程与设计系统研究。';
-  const cta =
-    styleState.footerCta || '点个「在看」与「赞」，分享给同行朋友';
+  const title = escapeHtml(styleState.footerTitle || '墨韵 · 数字化排版美学实验室');
+  const desc = escapeHtml(styleState.footerDesc || '专注高审美技术写作、数据工程与设计系统研究。');
+  const cta = escapeHtml(styleState.footerCta || '点个「在看」与「赞」，分享给同行朋友');
   const variant = styleState.footerStyle || 'editorial';
 
   if (variant === 'dark-gold') {
@@ -492,10 +529,46 @@ function renderWeChatFooterCard(styleState, brandFontCss) {
  */
 let codeHighlighter;
 let codeHighlighterLoading;
+let mathToSvg;
+let mathLoading;
+
+export function loadMathRenderer() {
+  mathLoading ??= import('./mathRenderer.js').then(({ renderTexToSvg }) => {
+    mathToSvg = renderTexToSvg;
+  }).catch((error) => {
+    mathLoading = undefined;
+    throw error;
+  });
+  return mathLoading;
+}
+
+// CommonMark leaves **“重点”**内容 and **100%**的 as plain asterisks, because the
+// closing marks sit between punctuation and a letter without a space.
+const boundaryPunctuation = /^[\p{P}\p{S}]|[\p{P}\p{S}]$/u;
+const cjkText = /[\u3000-\u303f\u4e00-\u9fff\uff00-\uffef]/;
+// Asterisks between numbers, units and brackets are multiplication or
+// significance signs. A bracketed Chinese phrase is still emphasis.
+function isLiteralAsterisk(content, previous, next) {
+  // The mark sits inside a longer run, such as the *** of a significance note.
+  if (previous === '*') return true;
+  if (/^(?:[，。、；：！？）》」』】〉”’,;:!?)\]}%]|\.(?![A-Za-z]))|[（(\[［“‘「『《【〈]$/.test(content)) return true;
+  if (!/[A-Za-z0-9)\]）]/.test(previous)) return false;
+  if (/^[-+/=<>]/.test(content)) return true;
+  return /^[（(\[［]/.test(content)
+    && !(/[）)\]］]$/.test(content) && /[\u4e00-\u9fff]/.test(content) && !/[A-Za-z0-9]/.test(next));
+}
+const endOf = (tokens) => tokens?.at(-1)?.raw.slice(-1) ?? '';
+// Single asterisks also mark footnotes, so only a fully quoted phrase counts.
+const quotedPhrase = /^(?:“[^“”]*”|‘[^‘’]*’|「[^「」]*」|『[^『』]*』|《[^《》]*》|【[^【】]*】|〈[^〈〉]*〉)$/;
+// A capitalised first key is more likely a visible note between two rules.
+const frontMatter = /^\uFEFF?---[ \t]*\r?\n[a-z_][\w-]*:(?:[ \t][^\n]*)?\r?\n(?:(?:[A-Za-z_][\w-]*:(?:[ \t][^\n]*)?|[ \t]+\S[^\n]*|- [^\n]*|#[^\n]*)\r?\n)*(?:---|\.\.\.)[ \t]*(?:\r?\n|$)/;
 
 export function loadCodeHighlighter() {
   codeHighlighterLoading ??= import('highlight.js').then(({ default: highlighter }) => {
     codeHighlighter = highlighter;
+  }).catch((error) => {
+    codeHighlighterLoading = undefined;
+    throw error;
   });
   return codeHighlighterLoading;
 }
@@ -510,8 +583,25 @@ export function isWeChatArticleLink(href) {
   }
 }
 
+export function isExternalLink(href) {
+  return /^https?:\/\//i.test(href) && !isWeChatArticleLink(href);
+}
+
+/**
+ * Full addresses for links that readers may not be able to open inside WeChat.
+ * Each address sits alone in its block so a long press can select all of it.
+ */
+export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit' } = {}) {
+  const items = references.map(({ number, title, url }) => {
+    const label = title && title !== url ? ` ${escapeHtml(title)}` : '';
+    return `<p style="margin: 12px 0 4px; font-size: 14px; line-height: 1.6; color: #374151; text-align: left; font-family: ${fontCss};"><span style="color: ${accent}; font-weight: 600;">[${number}]</span>${label}</p><p style="margin: 0; padding: 8px 10px; background-color: #F6F7F9; border-radius: 4px; font-size: 14px; line-height: 1.6; letter-spacing: 0; color: #333842; text-align: left; word-break: break-all; -webkit-user-select: all; user-select: all; font-family: ${fontCss};">${escapeHtml(url)}</p>`;
+  }).join('');
+  return `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: 15px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">参考链接</p><p style="margin: 2px 0 0; font-size: 13px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">长按网址复制，再到浏览器打开。</p>${items}</section>`;
+}
+
 export function renderWeChatHtml(markdownText, styleState) {
   let needsCodeHighlighter = false;
+  let needsMathRenderer = false;
   // Resolve independent per-component font stacks
   const headingFontCss = resolveComponentFontCss('heading', styleState);
   const bodyFontCss = resolveComponentFontCss('body', styleState);
@@ -562,24 +652,35 @@ export function renderWeChatHtml(markdownText, styleState) {
   let h2Counter = 0;
   let headingSeq = 0;
 
+  const articleMarkdown = (markdownText || '').replace(frontMatter, '');
   const normalizedMarkdown = styleState.hideOrgToc
-    ? stripLeadingOrgToc(markdownText || '')
-    : markdownText || '';
+    ? stripLeadingOrgToc(articleMarkdown)
+    : articleMarkdown;
+  const notes = new Map();
+  const noteNumbers = new Map();
 
   const renderMath = (text, displayMode) => {
-    const rendered = katex.renderToString(text, { throwOnError: false, displayMode, output: 'html' });
-    const label = escapeHtml(text);
+    // The sanitizer drops attributes that contain "]>", and TeX ignores the space.
+    const label = escapeHtml(text.replace(/(\]|--!?)>/g, '$1 >'));
+    let rendered = '';
+    if (mathToSvg) {
+      try {
+        rendered = mathToSvg(text, displayMode);
+      } catch (error) {
+        rendered = `<span class="article-math-error" title="${escapeHtml(error.message || '公式有误')}" style="color: #C0392B;">${label}</span>`;
+      }
+    } else {
+      needsMathRenderer = true;
+      rendered = `<span class="article-math-pending">${label}</span>`;
+    }
     if (!displayMode) {
-      return `<span class="article-inline-math" role="math" aria-label="${label}" style="display: inline-block; margin: 0 2px; vertical-align: middle; font-family: 'Times New Roman', Georgia, serif;">${rendered}</span>`;
+      return `<span class="article-inline-math" role="math" aria-label="${label}" style="margin: 0 2px; letter-spacing: 0; line-height: 1;">${rendered}</span>`;
     }
     const align = option('mathAlign');
     const frame = option('mathFrame') === 'plain'
       ? 'padding: 8px 0;'
       : `padding: 12px 16px; background-color: ${hexToRgba(primary, 0.03)}; border: 1px solid ${hexToRgba(primary, 0.1)}; border-radius: 8px;`;
-    const aligned = rendered
-      .replace('class="katex-display"', 'class="katex-display" style="width: max-content; min-width: 100%;"')
-      .replace('class="katex"', `class="katex" style="text-align: ${align};"`);
-    return `<section class="article-math" data-math-frame="${option('mathFrame')}" role="math" aria-label="${label}" style="margin: ${paraMarginPx + 4}px 0; ${frame} overflow-x: auto; text-align: ${align}; font-family: 'Times New Roman', Georgia, serif; font-size: ${option('mathScale')}px; color: #18181B;">${aligned}</section>`;
+    return `<section class="article-math" data-math-frame="${option('mathFrame')}" role="math" aria-label="${label}" style="margin: ${paraMarginPx + 4}px 0; ${frame} overflow-x: auto; -webkit-overflow-scrolling: touch; text-align: ${align}; letter-spacing: 0; font-size: ${option('mathScale')}px; color: #18181B;">${rendered}</section>`;
   };
 
   const markedInstance = new Marked({ gfm: true, breaks: true });
@@ -588,7 +689,7 @@ export function renderWeChatHtml(markdownText, styleState) {
       {
         name: 'articleDisplayMath',
         level: 'block',
-        start: (source) => source.search(/(?:^|\n) {0,3}\$\$/),
+        start: (source) => source.search(/\n {0,3}\$\$/),
         tokenizer(source) {
           const match = /^ {0,3}\$\$((?:(?!\$\$)[\s\S])+?)\$\$[ \t]*(?:\n|$)/.exec(source);
           if (match?.[1].trim()) return { type: 'articleDisplayMath', raw: match[0], text: match[1].trim() };
@@ -610,6 +711,83 @@ export function renderWeChatHtml(markdownText, styleState) {
         renderer: (token) => renderMath(token.text, false),
       },
       {
+        name: 'articleLatexBlock',
+        level: 'block',
+        start: (source) => source.search(/\n {0,3}\\\[/),
+        tokenizer(source) {
+          const match = /^ {0,3}\\\[((?:\\\\|(?!\\[[\]]|\n[ \t]*\n)[\s\S])+)\\\][ \t]*(?:\n|$)/.exec(source);
+          if (match && isLatex(match[1], 'block')) return { type: 'articleLatexBlock', raw: match[0], text: match[1].trim() };
+        },
+        renderer: (token) => renderMath(token.text, true),
+      },
+      {
+        name: 'articleLatexInline',
+        level: 'inline',
+        start: (source) => source.search(/\\[([]/),
+        tokenizer(source, tokens) {
+          const match = /^\\\(((?:\\\\|(?!\\[()]|\n\n)[\s\S])+)\\\)|^\\\[((?:\\\\|(?!\\[[\]]|\n\n)[\s\S])+)\\\]/.exec(source);
+          const text = match?.[1] ?? match?.[2];
+          const strict = match?.[1] === undefined || /[A-Za-z0-9_]/.test(endOf(tokens));
+          if (text && isLatex(text, strict ? 'strict' : '')) return { type: 'articleLatexInline', raw: match[0], text: text.trim() };
+        },
+        renderer: (token) => renderMath(token.text, false),
+      },
+      {
+        name: 'cjkStrong',
+        level: 'inline',
+        start: (source) => source.indexOf('**'),
+        tokenizer(source, tokens) {
+          const match = /^\*\*(?![\s*])((?:`[^`\n]*`|\\[^\n]|\*(?!\*)|[^*\\`\n])+)(?<!\s)\*\*(?!\*)/.exec(source);
+          if (match && boundaryPunctuation.test(match[1]) && !isLiteralAsterisk(match[1], endOf(tokens), source[match[0].length] ?? '') && cjkText.test(endOf(tokens) + match[1] + (source[match[0].length] ?? ''))) {
+            return { type: 'cjkStrong', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) };
+          }
+        },
+        renderer(token) { return renderer.strong.call(this, token); },
+      },
+      {
+        name: 'cjkEmphasis',
+        level: 'inline',
+        start: (source) => source.search(/\*(?!\*)/),
+        tokenizer(source, tokens) {
+          const match = /^\*(?![\s*])((?:`[^`\n]*`|\\[^\n]|[^*\\`\n])+)(?<!\s)\*(?!\*)/.exec(source);
+          if (match && quotedPhrase.test(match[1]) && !/\d/.test(endOf(tokens)) && !isLiteralAsterisk(match[1], endOf(tokens), source[match[0].length] ?? '')) {
+            return { type: 'cjkEmphasis', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) };
+          }
+        },
+        renderer(token) { return renderer.em.call(this, token); },
+      },
+      {
+        name: 'noteDefinition',
+        level: 'block',
+        start: (source) => source.search(/\n {0,3}\[\^/),
+        tokenizer(source) {
+          const match = /^ {0,3}\[\^([^\]\s]+)\]:[ \t]*([^\n]*(?:\n(?!\s*\n| {0,3}(?:\[\^|#{1,6}\s|[>|]|`{3}|~{3}|\$\$|\\\[|[-*+]\s|\d+[.)]\s|(?:[-*_][ \t]*){3,}(?:\n|$)|<\/?(?:div|p|section|table|ul|ol|blockquote|figure|img|hr|pre|h[1-6])\b|[^\n]+\n {0,3}(?:=+|-+)[ \t]*(?:\n|$)))[^\n]+|\n+(?: {4}|\t)[^\n]+)*)(?:\n+|$)/.exec(source);
+          if (!match) return undefined;
+          // A repeated label keeps its text as an extra note.
+          const text = match[2].replace(/\n[ \t]*/g, '\n').trim();
+          // Callout bodies are parsed twice, so the same definition can return.
+          if (notes.get(match[1]) !== text) {
+            notes.set(notes.has(match[1]) ? `${match[1]} ${notes.size}` : match[1], text);
+          }
+          return { type: 'noteDefinition', raw: match[0] };
+        },
+        renderer: () => '',
+      },
+      {
+        name: 'noteReference',
+        level: 'inline',
+        start: (source) => source.indexOf('[^'),
+        tokenizer(source) {
+          const match = /^\[\^([^\]\s]+)\]/.exec(source);
+          if (match) return { type: 'noteReference', raw: match[0], id: match[1] };
+        },
+        renderer(token) {
+          if (!notes.has(token.id)) return escapeHtml(token.raw);
+          if (!noteNumbers.has(token.id)) noteNumbers.set(token.id, noteNumbers.size + 1);
+          return `<sup class="article-note-ref" style="font-size: 0.75em; line-height: 1; font-weight: 600; color: ${primary}; margin: 0 1px; white-space: nowrap;">[注${noteNumbers.get(token.id)}]</sup>`;
+        },
+      },
+      {
         name: 'articleHighlight',
         level: 'inline',
         start: (source) => source.indexOf('=='),
@@ -629,7 +807,7 @@ export function renderWeChatHtml(markdownText, styleState) {
           const match = /^[A-Za-z0-9_]+(?:<sub>[A-Za-z0-9_]+<\/sub>)+/i.exec(source);
           if (match) return { type: 'orgIdentifier', raw: match[0] };
         },
-        renderer: (token) => escapeHtml(normalizeOrgSubscripts(token.raw)),
+        renderer: (token) => normalizeOrgSubscripts(token.raw),
       },
     ],
   });
@@ -647,7 +825,7 @@ export function renderWeChatHtml(markdownText, styleState) {
       toc.push({
         id: anchorId,
         depth,
-        text: (token.text || '').replace(/[#*`~=\[\]]/g, '').trim(),
+        text: (token.text || '').replace(/\[\^[^\]\s]+\]/g, '').replace(/[#*`~=\[\]]/g, '').trim(),
       });
 
       return renderHeading(
@@ -692,7 +870,7 @@ export function renderWeChatHtml(markdownText, styleState) {
         );
         return renderCalloutBlock(
           calloutType,
-          customTitle,
+          customTitle && markedInstance.parseInline(customTitle),
           styledInner,
           styleState,
           quoteFontCss,
@@ -772,7 +950,7 @@ export function renderWeChatHtml(markdownText, styleState) {
         finalCodeContent = lines
           .map(
             (line, idx) =>
-              `<span data-code-line-number="" style="display: inline-block; width: 2.2em; color: ${hexToRgba(codeThemeObj.fg, 0.35)}; user-select: none; text-align: right; padding-right: 12px; font-size: 12px; font-family: ${codeFontCss};">${idx + 1}</span>${line || ' '}`
+              `<span data-code-line-number="" style="display: inline-block; width: 2.2em; color: ${hexToRgba(codeThemeObj.fg, 0.35)}; -webkit-user-select: none; user-select: none; text-align: right; padding-right: 12px; font-size: 12px; font-family: ${codeFontCss};">${idx + 1}</span>${line}`
           )
           .join('\n');
       }
@@ -790,7 +968,7 @@ export function renderWeChatHtml(markdownText, styleState) {
         ? `<section class="code-window-dots" aria-hidden="true" style="display: inline-block; line-height: 0; flex-shrink: 0;">${macDotsSvg}</section>`
         : '';
       const languageLabel = langDisplay
-        ? `<section class="code-language" style="display: inline-block; margin-left: auto; text-align: right; flex-shrink: 0; font-size: 11px; font-family: ${codeFontCss}; color: ${hexToRgba(codeThemeObj.fg, 0.62)}; letter-spacing: 0.06em; line-height: 1.2;">${langDisplay}</section>`
+        ? `<section class="code-language" style="display: inline-block; margin-left: auto; text-align: right; flex-shrink: 0; white-space: nowrap; font-size: 11px; font-family: ${codeFontCss}; color: ${hexToRgba(codeThemeObj.fg, 0.62)}; letter-spacing: 0.06em; line-height: 1.2;">${langDisplay}</section>`
         : '';
 
       const codeHeader = `<section class="code-window-header" style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; width: 100%; box-sizing: border-box; padding: 10px 14px 4px; background-color: ${codeThemeObj.bg}; border-radius: 10px 10px 0 0;">
@@ -839,7 +1017,7 @@ export function renderWeChatHtml(markdownText, styleState) {
       const target = (token.href || '').trim();
       const href = target.startsWith('//') ? `https:${target}` : target;
       const isInternalAnchor = href.startsWith('#');
-      const isExternal = /^https?:\/\//i.test(href) && !isWeChatArticleLink(href);
+      const isExternal = isExternalLink(href);
 
       // WeChat Official Account does not support internal #anchor links and strips or renders them as dead blue links
       if (isInternalAnchor) {
@@ -847,10 +1025,15 @@ export function renderWeChatHtml(markdownText, styleState) {
       }
 
       if (styleState.footnoteLinks && isExternal) {
+        // An address written out in the text can already be copied there.
+        const label = tokensToText(token.tokens).trim();
+        if ([href, target, href.replace(/^https?:\/\//i, '')].includes(label)) {
+          return `<span data-link-note="" style="color: ${linkColor}; overflow-wrap: anywhere;">${inner}</span>`;
+        }
         const existingIndex = footnotes.findIndex((footnote) => footnote.url === href);
-        if (existingIndex === -1) footnotes.push({ title: token.text, url: href });
+        if (existingIndex === -1) footnotes.push({ title: tokensToText(token.tokens), url: href });
         const idx = existingIndex === -1 ? footnotes.length : existingIndex + 1;
-        return `<span style="color: ${linkColor}; border-bottom: 1px dashed ${hexToRgba(linkColor, 0.6)};">${inner}<sup style="font-size: 11px; color: ${primary}; font-weight: 600; margin-left: 2px;">[${idx}]</sup></span>`;
+        return `<span data-link-note="${idx}" style="color: ${linkColor}; border-bottom: 1px dashed ${hexToRgba(linkColor, 0.6)};">${inner}<sup style="font-size: 11px; color: ${primary}; font-weight: 600; margin-left: 2px;">[${idx}]</sup></span>`;
       }
 
       const decoration = option('linkDecoration');
@@ -886,13 +1069,15 @@ export function renderWeChatHtml(markdownText, styleState) {
           ? `<span style="display: inline-block; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 4px; background-color: ${primary}; color: #FFFFFF; font-size: 11px; font-weight: 700; margin-right: 8px; vertical-align: middle;">✓</span>`
           : `<span style="display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #9CA3AF; background-color: #FFFFFF; margin-right: 8px; vertical-align: middle;"></span>`;
 
-        const stripped = itemContent
-          .replace(/^<p[^>]*>/i, '')
-          .replace(/<\/p>\s*$/i, '');
+        // Only the text belongs in the inline wrapper. Lists inside it could not be flattened.
+        const unwrapped = itemContent.replace(/^\s*<p[^>]*>([\s\S]*?)<\/p>/i, '$1');
+        const blockStart = unwrapped.search(/<(?:ul|ol|p|section|blockquote|figure|hr)\b/i);
+        const lead = blockStart === -1 ? unwrapped : unwrapped.slice(0, blockStart);
+        const blocks = blockStart === -1 ? '' : unwrapped.slice(blockStart);
         const textStyle = item.checked
           ? 'color: #6B7280;'
           : 'color: #2B2F36;';
-        return `<li style="margin: ${listSpace[1]}px 0; padding: 0; list-style: none; font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; ${textStyle} letter-spacing: ${letterSpacing};">${badge}<span style="vertical-align: middle; font-family: ${bodyFontCss};">${stripped}</span></li>`;
+        return `<li style="margin: ${listSpace[1]}px 0; padding: 0; list-style: none; text-align: left; font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; ${textStyle} letter-spacing: ${letterSpacing};">${badge}<span style="vertical-align: middle; font-family: ${bodyFontCss};">${lead}</span>${blocks}</li>`;
       }
 
       const cleaned = itemContent
@@ -904,7 +1089,7 @@ export function renderWeChatHtml(markdownText, styleState) {
           /<(ul|ol)([^>]*)style="margin:\s*\d+px\s+0;/g,
           '<$1$2style="margin: 4px 0;'
         );
-      return `<li style="margin: ${listSpace[0]}px 0; padding: 0; font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; color: #2B2F36; letter-spacing: ${letterSpacing};">${cleaned}</li>`;
+      return `<li style="margin: ${listSpace[0]}px 0; padding: 0; text-align: left; font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; color: #2B2F36; letter-spacing: ${letterSpacing};">${cleaned}</li>`;
     },
 
     table(token) {
@@ -1040,8 +1225,20 @@ export function renderWeChatHtml(markdownText, styleState) {
   markedInstance.use({ renderer });
   const htmlBody = markedInstance.parse(normalizedMarkdown);
 
+  // Unreferenced notes stay visible so no written text disappears.
+  let notesHtml = '';
+  if (notes.size) {
+    for (const id of notes.keys()) {
+      if (!noteNumbers.has(id)) noteNumbers.set(id, noteNumbers.size + 1);
+    }
+    const items = [...noteNumbers].map(([id, number]) =>
+      `<p style="margin: 6px 0; font-size: 14px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${primary}; font-weight: 600;">[注${number}]</span> ${markedInstance.parseInline(notes.get(id))}</p>`
+    ).join('');
+    notesHtml = `<section class="article-notes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: 15px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">注释</p>${items}</section>`;
+  }
+
   // Word count & reading time stats
-  const plainText = (markdownText || '')
+  const plainText = articleMarkdown
     .replace(/```[\s\S]*?```/g, (m) => m.replace(/```\w*\n?/g, ''))
     .replace(/[#>*_`~\[\]()!-]/g, '')
     .trim();
@@ -1065,29 +1262,28 @@ export function renderWeChatHtml(markdownText, styleState) {
   // Append footnote references section (uses captionFontCss)
   let footnotesHtml = '';
   if (styleState.footnoteLinks && footnotes.length > 0) {
-    const items = footnotes
-      .map(
-        (fn, i) =>
-          `<p style="margin: 4px 0; font-size: 12px; line-height: 1.6; color: #6B7280; word-break: break-all; font-family: ${captionFontCss};"><span style="color: ${primary}; font-weight: 600;">[${i + 1}]</span> ${escapeHtml(fn.title)}: <span style="color: #8C939E;">${escapeHtml(fn.url)}</span></p>`
-      )
-      .join('');
-    footnotesHtml = `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px dashed #E5E7EB; font-family: ${captionFontCss};">
-      <p style="margin: 0 0 8px; font-size: 13px; font-weight: 700; color: #374151; font-family: ${captionFontCss};">参考资料与外链</p>
-      ${items}
-    </section>`;
+    footnotesHtml = renderLinkReferences(
+      footnotes.map(({ title, url }, index) => ({ number: index + 1, title, url })),
+      { accent: primary, fontCss: captionFontCss }
+    );
   }
 
   // Append Optional WeChat Native Footer Card (uses brandFontCss)
   const footerCardHtml = renderWeChatFooterCard(styleState, brandFontCss);
 
-  const wrapperHtml = `<section id="wechat-article-root" data-tool="WeChat Markdown Studio" style="font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; letter-spacing: ${letterSpacing}; color: #2B2F36; word-wrap: break-word;">${headerCardHtml}${htmlBody}${footnotesHtml}${footerCardHtml}</section>`;
+  const openTag = `<section id="wechat-article-root" data-tool="WeChat Markdown Studio" style="font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; letter-spacing: ${letterSpacing}; color: #2B2F36; word-wrap: break-word;">`;
+  const content = `${headerCardHtml}${htmlBody}${notesHtml}${footnotesHtml}${footerCardHtml}`;
 
   return {
-    html: wrapperHtml,
+    html: `${openTag}${content}</section>`,
+    openTag,
+    content,
     wordCount,
     readingMinutes,
     footnotesCount: footnotes.length,
     needsCodeHighlighter,
+    needsMathRenderer,
+    frontMatterHidden: articleMarkdown !== (markdownText || ''),
     toc,
   };
 }

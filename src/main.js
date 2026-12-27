@@ -2,7 +2,6 @@
 // WeChat Markdown Studio — Main Controller & MECE Customization Engine
 // ============================================================================
 
-import 'katex/dist/katex.min.css';
 import './style.css';
 import {
   THEME_PRESETS,
@@ -29,56 +28,50 @@ import {
 } from './themes.js';
 import { COMPONENT_SPECIMENS } from './componentSpecimens.js';
 import { DEFAULT_MARKDOWN, BUILTIN_TEMPLATES } from './defaultDoc.js';
-import { renderWeChatHtml, applyPanguSpacing, loadCodeHighlighter, isWeChatArticleLink } from './wechatRenderer.js';
+import { renderWeChatHtml, applyPanguSpacing, loadCodeHighlighter, loadMathRenderer, isExternalLink } from './wechatRenderer.js';
+import { useWeChatCodeSnippets, prepareCodeCards, appendExternalLinkReferences, flattenNestedLists, countPrivateImages } from './wechatPublish.js';
+import { mergeStyle, normalizedArticleScale } from './styleState.js';
+import { preparePosterFonts } from './posterFonts.js';
+import { createDocStore, editTime, mergeDrafts } from './docStore.js';
+import { sanitizeArticle, scopeCustomCss } from './articleSafety.js';
+import { decodeText } from './textDecoding.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
 const STORAGE_KEY_ACTIVE_DOC = 'wechat_md_studio_active_doc_v2';
 const STORAGE_KEY_DOCS = 'wechat_md_studio_docs_v2';
+const STORAGE_KEY_LINK_NOTES = 'wechat_md_studio_link_notes_v1';
 const STORAGE_KEY_USER_PRESETS = 'wechat_md_studio_user_presets_v2';
 
-const articleScaleOptions = new Set([80, 90, 100, 110, 120, 130, 140, 150]);
+const docStore = createDocStore(localStorageOrNull(), STORAGE_KEY_DOCS);
 const articleMetric = /^(?:font-size|line-height|letter-spacing|text-indent|text-underline-offset|(?:row-|column-)?gap|(?:margin|padding|border)(?:-|$))/;
 
-function normalizedArticleScale(value) {
-  const percent = Number(value);
-  return articleScaleOptions.has(percent) ? percent : DEFAULT_STYLE_STATE.articleScale;
-}
-
-function mergeStyle(style) {
-  const merged = {
-    ...structuredClone(DEFAULT_STYLE_STATE),
-    ...style,
-    componentFonts: { ...DEFAULT_STYLE_STATE.componentFonts, ...style?.componentFonts },
-    headingStyles: { ...DEFAULT_STYLE_STATE.headingStyles, ...style?.headingStyles },
-  };
-  merged.articleScale = normalizedArticleScale(style?.articleScale);
-  for (const key of Object.keys(COMPONENT_STYLE_OPTIONS)) {
-    merged[key] = componentStyleValue(merged, key);
+// Reading the property throws when the browser blocks site data.
+function localStorageOrNull() {
+  try {
+    return window.localStorage;
+  } catch {
+    return null;
   }
-  return merged;
 }
 
 function loadInitialStyle() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY_DEFAULT_STYLE);
-    if (raw) return mergeStyle(JSON.parse(raw));
+    if (raw) {
+      const style = mergeStyle(JSON.parse(raw));
+      if (!localStorage.getItem(STORAGE_KEY_LINK_NOTES)) {
+        // Saved before link notes became the default. Turning them off later stays.
+        style.footnoteLinks = true;
+        localStorage.setItem(STORAGE_KEY_DEFAULT_STYLE, JSON.stringify(style));
+      }
+      localStorage.setItem(STORAGE_KEY_LINK_NOTES, '1');
+      return style;
+    }
+    localStorage.setItem(STORAGE_KEY_LINK_NOTES, '1');
   } catch {
     // Use the theme defaults when local storage is unavailable.
   }
   return mergeStyle();
-}
-
-function loadInitialDocs() {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY_DOCS);
-    if (raw) {
-      const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed) && parsed.length > 0) return parsed;
-    }
-  } catch {
-    // ignore
-  }
-  return structuredClone(BUILTIN_TEMPLATES);
 }
 
 function loadUserPresets() {
@@ -86,7 +79,7 @@ function loadUserPresets() {
     const raw = localStorage.getItem(STORAGE_KEY_USER_PRESETS);
     if (raw) {
       const parsed = JSON.parse(raw);
-      if (Array.isArray(parsed)) return parsed;
+      if (Array.isArray(parsed)) return parsed.filter((preset) => typeof preset?.id === 'string');
     }
   } catch {
     // ignore
@@ -113,13 +106,14 @@ function loadUserPresets() {
 const compactWorkspace = matchMedia('(max-width: 759px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const initialDefaultStyle = loadInitialStyle();
-const initialDocs = loadInitialDocs().map((doc) => ({
-  ...doc,
-  style: mergeStyle(doc.style ?? initialDefaultStyle),
-}));
+const loadedDocs = docStore.load(structuredClone(BUILTIN_TEMPLATES));
+const withStyle = (doc, fallback) => ({ ...doc, style: mergeStyle(doc.style ?? fallback) });
+const initialDocs = loadedDocs.docs.map((doc) => withStyle(doc, initialDefaultStyle));
 let initialDoc = initialDocs[0];
 try {
-  initialDoc = initialDocs.find((doc) => doc.id === localStorage.getItem(STORAGE_KEY_ACTIVE_DOC)) || initialDoc;
+  // Each tab reopens its own draft. A new tab starts with the last one used.
+  const lastId = sessionStorage.getItem(STORAGE_KEY_ACTIVE_DOC) ?? localStorage.getItem(STORAGE_KEY_ACTIVE_DOC);
+  initialDoc = initialDocs.find((doc) => doc.id === lastId) || initialDoc;
 } catch {
   // The editor remains usable when browser storage is unavailable.
 }
@@ -149,6 +143,8 @@ const state = {
   specimenActive: false,
   documentScroll: 0,
   lastToc: [],
+  removedTags: [],
+  frontMatterHidden: false,
 };
 
 // DOM References
@@ -281,6 +277,9 @@ const dom = {
   modalBtnCopyNativeCode: document.getElementById('modal-btn-copy-native-code'),
   modalBtnExportPoster: document.getElementById('modal-btn-export-poster'),
   modalBtnCopyHtml: document.getElementById('modal-btn-copy-html'),
+  modalContentNote: document.getElementById('modal-content-note'),
+  modalImageNote: document.getElementById('modal-image-note'),
+  modalExternalLinkNote: document.getElementById('modal-external-link-note'),
   modalBtnDownloadMd: document.getElementById('modal-btn-download-md'),
   modalBtnDownloadHtml: document.getElementById('modal-btn-download-html'),
   modalBtnExportJson: document.getElementById('modal-btn-export-json'),
@@ -300,21 +299,107 @@ function showToast(message) {
   }, 2400);
 }
 
-function persistState() {
-  const activeDoc = state.docs.find((doc) => doc.id === state.activeDocId);
-  if (activeDoc) {
-    activeDoc.content = state.markdown;
-    activeDoc.style = state.style;
+const writtenSettings = new Map();
+function writeSetting(key, value) {
+  const raw = JSON.stringify(value);
+  if (writtenSettings.get(key) === raw) return;
+  localStorage.setItem(key, raw);
+  writtenSettings.set(key, raw);
+}
+
+let recordedStyle = JSON.stringify(state.style);
+
+/** Move the editor's text and style into its draft and stamp real edits. */
+function recordEdit() {
+  const draft = state.docs.find((doc) => doc.id === state.activeDocId);
+  if (!draft) return;
+  const style = JSON.stringify(state.style);
+  if (draft.content !== state.markdown || style !== recordedStyle) {
+    draft.updatedAt = Math.max(Date.now(), editTime(draft) + 1);
   }
+  draft.content = state.markdown;
+  draft.style = state.style;
+  recordedStyle = style;
+}
+
+/** Swap in text saved by another tab and keep the caret beside the same words. */
+function replaceEditorText(text) {
+  const input = dom.editorInput;
+  const old = input.value;
+  if (old === text) return;
+  const limit = Math.min(old.length, text.length);
+  let start = 0;
+  while (start < limit && old[start] === text[start]) start++;
+  let end = 0;
+  while (end < limit - start && old.at(-1 - end) === text.at(-1 - end)) end++;
+  const move = (position) => {
+    if (position <= start) return position;
+    if (position >= old.length - end) return position + text.length - old.length;
+    // Several places changed at once: look for the words before the caret.
+    for (const length of [24, 12, 6, 3]) {
+      const before = old.slice(Math.max(0, position - length), position);
+      const found = [text.indexOf(before, position - before.length), text.lastIndexOf(before, position - before.length)]
+        .filter((index) => index >= 0)
+        .sort((a, b) => Math.abs(a - position) - Math.abs(b - position));
+      if (found.length) return found[0] + before.length;
+    }
+    return Math.min(position, text.length - end);
+  };
+  const { scrollTop, selectionStart, selectionEnd } = input;
+  input.value = text;
+  input.setSelectionRange(move(selectionStart), move(selectionEnd));
+  input.scrollTop = scrollTop;
+}
+
+/**
+ * Merge what other tabs saved. Returns whether this tab has something newer,
+ * and whether the open draft was replaced, which renders and saves again.
+ */
+function syncStoredDocs() {
+  recordEdit();
+  const deletions = docStore.deletions();
+  const stored = docStore.readChanges().map((doc) => withStyle(doc, state.defaultStyle));
+  if (!stored.length && !deletions.some(({ id }) => state.docs.some((doc) => doc.id === id))) return {};
+  const { docs, ahead } = mergeDrafts(stored, state.docs, deletions);
+  state.docs = docs;
+
+  const open = docs.find((doc) => doc.id === state.activeDocId);
+  if (!open) {
+    clearRenderTimer();
+    if (docs.length) activateDraft(docs[0]);
+    else createDraft();
+    showToast('这篇文稿已在另一个标签页删除');
+    return { ahead, replaced: true };
+  }
+  if (deletions.some(({ id }) => id === open.id) && !stored.some((doc) => doc.id === open.id)) {
+    docStore.unmarkDeleted(open.id);
+    showToast('这篇文稿在另一个标签页被删除过，这里有更新的改动，已保留');
+  }
+  if (open.content === state.markdown && JSON.stringify(open.style) === recordedStyle) return { ahead };
+  const unsaved = 'saveError' in document.getElementById('doc-save-status').dataset;
+  if (unsaved && open.content !== state.markdown) {
+    const copy = { ...open, id: `doc-${Date.now()}`, title: `${open.title}（未保存的版本）`, content: state.markdown, style: state.style, updatedAt: Date.now() };
+    docs.splice(docs.indexOf(open) + 1, 0, copy);
+    showToast('另一个标签页改了这篇文稿，这里未保存的版本单独留成了一篇');
+  }
+  state.markdown = open.content;
+  state.style = open.style;
+  recordedStyle = JSON.stringify(open.style);
+  replaceEditorText(state.markdown);
+  syncStylePanelUI();
+  renderPreview();
+  return { ahead, replaced: true };
+}
+
+function persistState() {
+  if (syncStoredDocs().replaced) return;
   const saveStatus = document.getElementById('doc-save-status');
   try {
+    docStore.write(state.docs);
+    sessionStorage.setItem(STORAGE_KEY_ACTIVE_DOC, state.activeDocId);
     localStorage.setItem(STORAGE_KEY_ACTIVE_DOC, state.activeDocId);
-    localStorage.setItem(STORAGE_KEY_DEFAULT_STYLE, JSON.stringify(state.defaultStyle));
-    localStorage.setItem(STORAGE_KEY_DOCS, JSON.stringify(state.docs));
-    localStorage.setItem(
-      STORAGE_KEY_USER_PRESETS,
-      JSON.stringify(state.userPresets)
-    );
+    writeSetting(STORAGE_KEY_DEFAULT_STYLE, state.defaultStyle);
+    writeSetting(STORAGE_KEY_USER_PRESETS, state.userPresets);
   } catch {
     saveStatus.textContent = '保存失败，请导出原稿';
     saveStatus.dataset.saveError = '';
@@ -322,6 +407,22 @@ function persistState() {
   }
   saveStatus.textContent = '已保存到本机';
   delete saveStatus.dataset.saveError;
+}
+
+function adoptOtherTabChanges(event) {
+  if (event.key === STORAGE_KEY_DEFAULT_STYLE) {
+    state.defaultStyle = loadInitialStyle();
+    writtenSettings.set(event.key, JSON.stringify(state.defaultStyle));
+  } else if (event.key === STORAGE_KEY_USER_PRESETS) {
+    state.userPresets = loadUserPresets();
+    writtenSettings.set(event.key, JSON.stringify(state.userPresets));
+    renderUserPresetsList();
+  } else if (event.key === STORAGE_KEY_DOCS || event.key === docStore.deletedKey) {
+    const { ahead, replaced } = syncStoredDocs();
+    if (replaced) return;
+    if (ahead) persistState();
+    renderDocList();
+  }
 }
 
 // ============================================================================
@@ -680,7 +781,7 @@ function syncStylePanelUI() {
   if (dom.customCssInput.value !== (s.customCss || '')) {
     dom.customCssInput.value = s.customCss || '';
   }
-  dom.customCssTag.textContent = s.customCss || '';
+  dom.customCssTag.textContent = scopeCustomCss(s.customCss);
 
   renderUserPresetsList();
   syncPressedStates(dom.appShell.querySelectorAll('.style-drawer .seg-pill, .style-drawer button[id^="toggle-"]'));
@@ -745,13 +846,101 @@ function renderTocList(toc) {
 // Render WeChat Live Preview
 // ============================================================================
 
-let codeHighlighterRequested = false;
+const SLOW_RENDER_MS = 30;
+let lastRenderCost = 0;
+let renderTimer = 0;
+const failedLoaders = new Set();
+let assetsLoading = null;
+
+function clearRenderTimer() {
+  clearTimeout(renderTimer);
+  renderTimer = 0;
+}
+
+/** Render typing at once in normal articles, and after a short pause in long ones. */
+function scheduleRender() {
+  if (lastRenderCost < SLOW_RENDER_MS) {
+    renderPreview();
+    return;
+  }
+  clearTimeout(renderTimer);
+  renderTimer = setTimeout(renderPreview, Math.min(400, lastRenderCost * 3));
+}
+
+function flushRender() {
+  if (renderTimer) renderPreview();
+}
+
+async function retry(load, delays = [400, 1200]) {
+  try {
+    return await load();
+  } catch (error) {
+    if (!delays.length) throw error;
+    await new Promise((resolve) => setTimeout(resolve, delays[0]));
+    return retry(load, delays.slice(1));
+  }
+}
+
+function loadRenderAssets({ needsCodeHighlighter, needsMathRenderer }) {
+  const loaders = [
+    needsCodeHighlighter && loadCodeHighlighter,
+    needsMathRenderer && loadMathRenderer,
+  ].filter((loader) => loader && !failedLoaders.has(loader));
+  if (!loaders.length || assetsLoading) return;
+  assetsLoading = Promise.all(loaders.map((loader) => retry(loader).catch((error) => {
+    failedLoaders.add(loader);
+    console.warn('Article asset unavailable', error);
+    if (loader === loadMathRenderer) showToast('公式组件加载失败，刷新页面后重试');
+  }))).then(() => {
+    assetsLoading = null;
+    renderPreview();
+  });
+}
+
+const ASSET_WAIT_MS = 4500;
+
+/**
+ * Bring the live article up to date, including formulas and highlighting.
+ * Returns false when the author has moved on to another draft meanwhile.
+ */
+async function finishArticle() {
+  flushRender();
+  showCurrentProof();
+  if (failedLoaders.size) {
+    failedLoaders.clear();
+    renderPreview();
+  }
+  if (!assetsLoading) return true;
+
+  const draftId = state.activeDocId;
+  const deadline = performance.now() + ASSET_WAIT_MS;
+  showToast('正在等待公式和代码高亮加载…');
+  while (assetsLoading && performance.now() < deadline) {
+    await Promise.race([assetsLoading, new Promise((resolve) => setTimeout(resolve, deadline - performance.now()))]);
+  }
+  if (state.activeDocId === draftId) {
+    // The author may have opened a comparison or a specimen while waiting.
+    flushRender();
+    showCurrentProof();
+    return true;
+  }
+  showToast('文稿已切换，请重新操作');
+  return false;
+}
+
+function showDeliveryToast(message) {
+  const article = dom.previewContent;
+  const broken = article.querySelectorAll('.article-math-error').length;
+  if (article.querySelector('.article-math-pending')) showToast(`${message}，但公式组件未加载，公式仍是源码`);
+  else if (broken) showToast(`${message}，但有 ${broken} 处公式写法有误，已标红`);
+  else showToast(message);
+}
 
 function applyArticleScale(percent) {
   if (percent === 100) return;
   const ratio = percent / 100;
   dom.previewContent.querySelectorAll('[style]').forEach((node) => {
-    if (!node.style || node.closest('[data-wechat-strip], .katex')) return;
+    if (!node.style || node.closest('[data-wechat-strip]')) return;
     for (const property of Array.from(node.style)) {
       if (!articleMetric.test(property)) continue;
       const value = node.style.getPropertyValue(property);
@@ -761,22 +950,34 @@ function applyArticleScale(percent) {
   });
 }
 
+const removedContentNote = (tags) => `出于安全，文稿里的部分 ${tags.map((tag) => `<${tag}>`).join('、')} 标签已移除，请核对文章内容。`;
+
 function renderPreview() {
+  clearRenderTimer();
+  const started = performance.now();
   const style = state.beforeProof ? state.proofBaseline : state.style;
   const markdown = state.specimenActive ? COMPONENT_SPECIMENS[state.activeComponent] : state.markdown;
   const proofStyle = state.specimenActive ? { ...style, enableHeaderCard: false, enableFooterCard: false } : style;
-  const result = renderWeChatHtml(markdown, proofStyle);
-  dom.customCssTag.textContent = style.customCss || '';
+  let result;
+  try {
+    result = renderWeChatHtml(markdown, proofStyle);
+  } catch (error) {
+    // Text that cannot be rendered must still be saved.
+    persistState();
+    showToast('排版出错，文字已保存');
+    throw error;
+  }
+  dom.customCssTag.textContent = scopeCustomCss(style.customCss);
   if (!state.specimenActive) state.lastToc = result.toc || [];
-  dom.previewContent.innerHTML = result.html;
+  const { article, removed } = sanitizeArticle(result, dom.previewContent);
+  dom.previewContent.replaceChildren(article);
+  if (removed.some((tag) => !state.removedTags.includes(tag))) showToast(removedContentNote(removed));
+  state.removedTags = removed;
+  if (result.frontMatterHidden && !state.frontMatterHidden) showToast('文首的 YAML 信息不会出现在文章里');
+  state.frontMatterHidden = result.frontMatterHidden;
   applyArticleScale(style.articleScale);
   syncProofInfo(style);
-  if (result.needsCodeHighlighter && !codeHighlighterRequested) {
-    codeHighlighterRequested = true;
-    loadCodeHighlighter().then(renderPreview, (error) => {
-      console.warn('Code highlighting unavailable', error);
-    });
-  }
+  loadRenderAssets(result);
   if (!markdown.trim() && !style.enableHeaderCard && !style.enableFooterCard) {
     const empty = document.createElement('p');
     empty.className = 'preview-empty';
@@ -804,40 +1005,44 @@ function renderPreview() {
   persistState();
   renderDocList();
   renderTocList(state.lastToc);
+  lastRenderCost = performance.now() - started;
 }
 
 // ============================================================================
-// Inline the article for pasting into the official account editor.
-function useWeChatCodeSnippets(article) {
-  for (const card of article.querySelectorAll('.wechat-code-card')) {
-    const copyButton = card.querySelector('.code-copy-btn');
-    if (!copyButton) continue;
+const customCssProperties = [
+  'color', 'background-color', 'background-image', 'font-family', 'font-size', 'font-weight', 'font-style',
+  'letter-spacing', 'line-height', 'text-align', 'text-indent', 'text-decoration-line',
+  'text-decoration-color', 'text-decoration-style', 'text-transform',
+  'padding-top', 'padding-right', 'padding-bottom', 'padding-left',
+  'margin-top', 'margin-right', 'margin-bottom', 'margin-left',
+  'border-top', 'border-right', 'border-bottom', 'border-left',
+  'border-top-left-radius', 'border-top-right-radius', 'border-bottom-left-radius', 'border-bottom-right-radius',
+  'box-shadow', 'opacity', 'display',
+];
 
-    const rawCode = decodeURIComponent(copyButton.dataset.rawCode);
-    const label = copyButton.dataset.codeLanguage || '';
-    const language = /^[a-z][a-z\d-]*$/.test(label) ? label : 'text';
-    const snippet = document.createElement('section');
-    snippet.className = 'code-snippet__js code-snippet__fix';
-    snippet.dataset.lang = language;
-    const pre = document.createElement('pre');
-    pre.className = 'code-snippet__js code-snippet code-snippet_nowrap';
-    pre.dataset.lang = language;
-    pre.style.cssText = 'white-space: pre; overflow-x: auto; padding: 12px; background-color: #F6F8FA; color: #24292F; font-size: 13px; line-height: 1.6;';
-    // WeChat treats adjacent code elements as separate rows and merges rows
-    // when there are text nodes containing newlines between them.
-    for (const line of rawCode.split('\n')) {
-      const code = document.createElement('code');
-      const text = document.createElement('span');
-      text.setAttribute('leaf', '');
-      text.textContent = line.replace(/^ +/, (indent) => '\u00A0'.repeat(indent.length)) || '\u00A0';
-      code.append(text);
-      pre.append(code);
-    }
-    snippet.append(pre);
-    card.replaceWith(snippet);
+/** Write only what the custom CSS changes, so untouched styles stay relative. */
+function inlineCustomCss(liveNodes, cloneNodes) {
+  const read = () => liveNodes.map((node) => {
+    if (node instanceof SVGElement) return null;
+    const computed = getComputedStyle(node);
+    return customCssProperties.map((property) => computed.getPropertyValue(property));
+  });
+  const customized = read();
+  dom.customCssTag.disabled = true;
+  let original;
+  try {
+    original = read();
+  } finally {
+    dom.customCssTag.disabled = false;
   }
+  customized.forEach((values, index) => {
+    values?.forEach((value, position) => {
+      if (value !== original[index][position]) cloneNodes[index].style.setProperty(customCssProperties[position], value);
+    });
+  });
 }
 
+// Inline the article for pasting into the official account editor.
 function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}) {
   const clone = sourceRootEl.cloneNode(true);
 
@@ -845,59 +1050,7 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
   const liveNodes = [sourceRootEl, ...sourceRootEl.querySelectorAll('*')];
   const cloneNodes = [clone, ...clone.querySelectorAll('*')];
 
-  if (state.style.customCss?.trim()) {
-    const propsToInline = [
-      'color',
-      'background-color',
-      'font-family',
-      'font-size',
-      'font-weight',
-      'font-style',
-      'letter-spacing',
-      'line-height',
-      'text-align',
-      'padding-top',
-      'padding-right',
-      'padding-bottom',
-      'padding-left',
-      'margin-top',
-      'margin-bottom',
-      'border-top',
-      'border-right',
-      'border-bottom',
-      'border-left',
-      'border-radius',
-    ];
-    for (let i = 0; i < liveNodes.length; i++) {
-      const liveEl = liveNodes[i];
-      const cloneEl = cloneNodes[i];
-      if (!cloneEl || !cloneEl.style) continue;
-      const cs = window.getComputedStyle(liveEl);
-      for (const prop of propsToInline) {
-        const val = cs.getPropertyValue(prop);
-        if (!val || val === 'rgba(0, 0, 0, 0)' || val === 'transparent') continue;
-        cloneEl.style.setProperty(prop, val);
-      }
-    }
-  }
-
-  // Formula layout relies on KaTeX stylesheets in the preview. Carry the
-  // layout declarations into clipboard HTML so it can render outside the app.
-  const mathLayoutProperties = [
-    'display', 'position', 'vertical-align', 'white-space', 'font-family',
-    'font-style', 'font-weight', 'line-height', 'font-size', 'text-align',
-    'border-bottom-width', 'border-bottom-style', 'border-bottom-color',
-    'table-layout', 'overflow', 'box-sizing', 'text-indent',
-  ];
-  for (let i = 0; i < liveNodes.length; i++) {
-    const formulaNode = liveNodes[i];
-    if (!formulaNode.closest('.katex, .katex-display')) continue;
-    const computed = getComputedStyle(formulaNode);
-    for (const property of mathLayoutProperties) {
-      const value = computed.getPropertyValue(property);
-      if (value) cloneNodes[i].style?.setProperty(property, value);
-    }
-  }
+  if (dom.customCssTag.textContent.trim()) inlineCustomCss(liveNodes, cloneNodes);
 
   if (nativeCode) useWeChatCodeSnippets(clone);
 
@@ -906,16 +1059,9 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
     el.remove();
   });
 
-  // 2. Remove KaTeX MathML hidden accessibility nodes (WeChat strips clip/sr-only and prints duplicate raw math text!)
-  clone.querySelectorAll('.katex-mathml').forEach((el) => {
-    el.remove();
-  });
-
-  // 3. Battle-tested doocs/md WeChat structure fixes:
-  //    (a) Flatten nested `li > ul, li > ol` so WeChat UEditor preserves nested list structure
-  clone.querySelectorAll('li > ul, li > ol').forEach((nestedList) => {
-    nestedList.parentElement?.insertAdjacentElement('afterend', nestedList);
-  });
+  // 2. WeChat structure fixes known from doocs/md:
+  //    (a) Nested lists become siblings of their item
+  flattenNestedLists(clone);
 
   //    (b) Replace `<blockquote>` with `<section>` keeping all inline styles so WeChat doesn't draw a duplicate gray rail
   clone.querySelectorAll('blockquote').forEach((quote) => {
@@ -935,74 +1081,11 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
     }
   });
 
-  // Keep the inline flex header and protect code indentation and line breaks.
-  clone.querySelectorAll('.wechat-code-card').forEach((card) => {
-    const pre = card.querySelector('pre');
-    if (!pre) return;
-    pre.setAttribute('data-ignore-width', '');
-    pre.style.setProperty('-webkit-user-select', 'text');
-    pre.style.userSelect = 'text';
+  prepareCodeCards(clone);
+  appendExternalLinkReferences(clone);
+  clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
 
-    const code = pre.querySelector('code');
-    const selectWholeBlock = code && !code.querySelector('[data-code-line-number], [data-code-ascii-table]');
-    if (selectWholeBlock) {
-      code.style.setProperty('-webkit-user-select', 'all');
-      code.style.userSelect = 'all';
-    }
-    const header = card.querySelector('.code-window-header');
-    if (header && !header.querySelector('.code-window-dots, .code-language')) header.remove();
-
-    // Keep original whitespace in selectable code so pasted source still parses.
-    // Preserve spacing with NBSP only in the existing display-oriented fallback.
-    const walker = document.createTreeWalker(pre, NodeFilter.SHOW_TEXT, null);
-    const textNodes = [];
-    while (walker.nextNode()) {
-      const node = walker.currentNode;
-      if (node.parentElement?.closest('[data-code-ascii-table="true"]')) continue;
-      textNodes.push(node);
-    }
-    for (const tn of textNodes) {
-      if (!tn.parentNode) continue;
-      const original = tn.nodeValue || '';
-      const left = tn.previousSibling;
-      const right = tn.nextSibling;
-      // Keep same-color phrases such as PARTITION BY in one run so a
-      // whitespace-only node cannot be dropped between the highlighted words.
-      if (/^[ \t]+$/.test(original)
-        && left?.nodeName === 'SPAN' && right?.nodeName === 'SPAN'
-        && !left.hasAttribute('data-code-line-number') && !right.hasAttribute('data-code-line-number')) {
-        if (left.getAttribute('style') === right.getAttribute('style')) {
-          left.append(tn, ...right.childNodes);
-          right.remove();
-          continue;
-        }
-        if (selectWholeBlock && right.firstChild?.nodeType === Node.TEXT_NODE) {
-          right.firstChild.nodeValue = original + right.firstChild.nodeValue;
-          tn.remove();
-          continue;
-        }
-      }
-      const preserved = selectWholeBlock ? original : original
-        .replace(/\t/g, '    ')
-        .replace(/^[ ]+/gm, (m) => '\u00A0'.repeat(m.length))
-        .replace(/[ ]{2,}/g, (m) => '\u00A0'.repeat(m.length));
-
-      if (preserved.includes('\n')) {
-        const frag = document.createDocumentFragment();
-        const parts = preserved.split('\n');
-        parts.forEach((part, idx) => {
-          if (part) frag.appendChild(document.createTextNode(part));
-          if (idx < parts.length - 1) frag.appendChild(document.createElement('br'));
-        });
-        tn.replaceWith(frag);
-      } else {
-        tn.nodeValue = preserved;
-      }
-    }
-    pre.normalize();
-  });
-
-  // 5. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
+  // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
   //    so WeChat UEditor never swallows top/bottom section margins or backgrounds on paste
   const createWeChatSpacer = () => {
     const p = document.createElement('p');
@@ -1032,45 +1115,9 @@ function buildPublishArticle({ nativeCode = false } = {}) {
   }
 }
 
-function appendExternalLinkReferences(article) {
-  const references = new Map();
-  for (const link of article.querySelectorAll('a[href]')) {
-    const href = link.getAttribute('href');
-    if (!/^https?:\/\//i.test(href) || isWeChatArticleLink(href)) continue;
-    if (link.textContent.trim() === href) continue;
-
-    if (!references.has(href)) {
-      references.set(href, {
-        number: references.size + 1,
-        title: link.textContent.trim() || link.querySelector('img')?.alt || '',
-      });
-    }
-    const marker = document.createElement('sup');
-    marker.style.cssText = 'font-size: 0.75em; margin-left: 2px;';
-    marker.textContent = `[${references.get(href).number}]`;
-    link.after(marker);
-  }
-
-  if (!references.size) return;
-  const section = document.createElement('section');
-  section.style.cssText = 'margin-top: 24px; padding-top: 12px; border-top: 1px solid #E5E7EB;';
-  const heading = document.createElement('p');
-  heading.style.cssText = 'margin: 0 0 8px; font-weight: 600;';
-  heading.textContent = '参考链接';
-  section.append(heading);
-  for (const [href, { number, title }] of references) {
-    const item = document.createElement('p');
-    item.style.cssText = 'margin: 0 0 8px; font-size: 0.9em; line-height: 1.6; word-break: break-all;';
-    item.append(`[${number}]${title ? ` ${title}` : ''}`, document.createElement('br'), href);
-    section.append(item);
-  }
-  article.append(section);
-}
-
 async function copyForWeChat({ nativeCode = false } = {}) {
-  showCurrentProof();
+  if (!(await finishArticle())) return;
   const publishArticle = buildPublishArticle({ nativeCode });
-  appendExternalLinkReferences(publishArticle);
   const fullHtml = publishArticle.outerHTML;
   if (nativeCode) {
     // Give plain-text clipboard readers the same row boundaries as WeChat.
@@ -1078,6 +1125,11 @@ async function copyForWeChat({ nativeCode = false } = {}) {
       row.style.display = 'block';
     });
   }
+  // SVG formulas carry no text, so plain-text readers get the TeX source.
+  publishArticle.querySelectorAll('[role="math"]').forEach((formula) => {
+    const mark = formula.classList.contains('article-math') ? '$$' : '$';
+    formula.textContent = `${mark}${formula.getAttribute('aria-label')}${mark}`;
+  });
   const mount = document.createElement('div');
   mount.style.cssText = 'position: fixed; left: -99999px; top: 0; opacity: 0; pointer-events: none;';
   mount.appendChild(publishArticle);
@@ -1097,7 +1149,7 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   }
   if (copied) {
     mount.remove();
-    showToast('已复制排版，可粘贴到公众号后台');
+    showDeliveryToast('已复制排版，可粘贴到公众号后台');
     return;
   }
 
@@ -1133,7 +1185,7 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   }
 
   if (copied) {
-    showToast('已复制排版，可粘贴到公众号后台');
+    showDeliveryToast('已复制排版，可粘贴到公众号后台');
   } else {
     showToast('复制失败，请重试');
   }
@@ -1152,6 +1204,7 @@ async function exportLongImagePoster() {
   mount.inert = true;
   mount.setAttribute('aria-hidden', 'true');
   try {
+    if (!(await finishArticle())) return;
     const filename = documentFilename('png', ' · 预览');
     const poster = dom.canvasCard.cloneNode(true);
     const backgroundColor = state.simDark ? '#191919' : '#FFFFFF';
@@ -1160,17 +1213,13 @@ async function exportLongImagePoster() {
     mount.appendChild(poster);
     document.body.appendChild(mount);
     const { domToBlob } = await import('modern-screenshot');
-    await document.fonts.ready;
+    await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 4000))]);
+    const fontCss = await preparePosterFonts(poster);
 
-    poster.querySelectorAll('.article-math').forEach((formula) => {
-      const math = formula.querySelector('.katex');
-      const glyphs = math?.querySelector('.katex-html');
-      const computed = getComputedStyle(formula);
-      const availableWidth = formula.clientWidth - parseFloat(computed.paddingLeft) - parseFloat(computed.paddingRight);
-      const mathWidth = glyphs?.getBoundingClientRect().width;
-      if (mathWidth > availableWidth && availableWidth > 0) {
-        math.style.fontSize = `${(availableWidth / mathWidth) * 1.18}em`;
-      }
+    // A static image cannot scroll, so wide formulas shrink to the page.
+    poster.querySelectorAll('[role="math"] svg').forEach((formula) => {
+      formula.style.setProperty('max-width', '100%', 'important');
+      formula.style.height = 'auto';
     });
     poster.querySelectorAll('.article-table').forEach((container) => {
       const table = container.querySelector('table');
@@ -1185,11 +1234,12 @@ async function exportLongImagePoster() {
       scale: 2,
       timeout: 5000,
       backgroundColor,
+      font: fontCss ? { cssText: fontCss } : false,
       features: { copyScrollbar: false },
     });
     if (!png?.size) throw new Error('Empty image');
     downloadBlob(png, filename, 'image/png');
-    showToast('预览长图已生成');
+    showDeliveryToast('预览长图已生成');
   } catch (err) {
     console.error(err);
     showToast('长图生成失败，请重试');
@@ -1302,7 +1352,7 @@ function bindEvents() {
   // Markdown editor live typing
   dom.editorInput.addEventListener('input', () => {
     state.markdown = dom.editorInput.value;
-    renderPreview();
+    scheduleRender();
   });
 
   // Keep Tab available for keyboard navigation.
@@ -1366,12 +1416,20 @@ function bindEvents() {
       const delId = delBtn.dataset.delDocId;
       const title = state.docs.find((doc) => doc.id === delId)?.title || '未命名文稿';
       if (!window.confirm(`删除「${title}」？`)) return;
+      flushRender();
+      if (!state.docs.some((doc) => doc.id !== delId)) return;
+      // An edit time in the future, after a clock change, must not outlive this.
+      const deletedAt = Math.max(Date.now(), editTime(state.docs.find((doc) => doc.id === delId)));
+      docStore.markDeleted(delId, deletedAt);
       state.docs = state.docs.filter((d) => d.id !== delId);
       if (state.activeDocId === delId) {
         activateDraft(state.docs[0]);
       } else {
         renderPreview();
       }
+      persistState();
+      // A full storage refuses the first record, and saving has freed space now.
+      docStore.markDeleted(delId, deletedAt);
       dom.docListContainer.querySelector('[aria-current]')?.focus();
       showToast('已删除文稿');
       return;
@@ -1444,9 +1502,17 @@ function bindEvents() {
   dom.btnCopyWeChat.addEventListener('click', () => copyForWeChat());
 
   dom.btnPublishModal.addEventListener('click', () => {
+    flushRender();
     showCurrentProof();
     updateDeliveryDetails();
     dom.modalBtnCopyNativeCode.hidden = !dom.previewContent.querySelector('.wechat-code-card');
+    dom.modalContentNote.hidden = !state.removedTags.length;
+    dom.modalContentNote.textContent = removedContentNote(state.removedTags);
+    const privateImages = countPrivateImages(dom.previewContent);
+    dom.modalImageNote.hidden = !privateImages;
+    dom.modalImageNote.textContent = `有 ${privateImages} 张图片不是公开网址，公众号可能无法读取。粘贴后请逐张核对，缺失的图片需要在公众号后台上传。`;
+    dom.modalExternalLinkNote.hidden = !dom.previewContent.querySelector('.article-footnotes')
+      && ![...dom.previewContent.querySelectorAll('a[href]')].some((link) => isExternalLink(link.getAttribute('href')));
     dom.publishModal.showModal();
   });
   dom.btnCloseModal.addEventListener('click', () => dom.publishModal.close());
@@ -1917,9 +1983,13 @@ function bindEvents() {
   // Custom CSS Live Injection
   dom.customCssInput.addEventListener('input', () => {
     state.style.customCss = dom.customCssInput.value;
-    dom.customCssTag.textContent = state.style.customCss;
+    dom.customCssTag.textContent = scopeCustomCss(state.style.customCss);
     syncProofInfo(state.style);
     persistState();
+  });
+
+  dom.customCssInput.addEventListener('change', () => {
+    if (/@import\b/i.test(dom.customCssInput.value)) showToast('自定义 CSS 不支持 @import，公众号也不会加载外部样式');
   });
 
   document.getElementById('btn-set-default-style').addEventListener('click', () => {
@@ -1977,10 +2047,24 @@ function bindEvents() {
 
   // Pangu CJK auto-spacing button
   dom.btnPanguFormat.addEventListener('click', () => {
-    state.markdown = applyPanguSpacing(state.markdown);
-    dom.editorInput.value = state.markdown;
-    renderPreview();
-    showToast('已完成中英文与数字自动空格美化（盘古之白）');
+    const spaced = applyPanguSpacing(state.markdown);
+    if (spaced === state.markdown) {
+      showToast('没有需要补充的空格');
+      return;
+    }
+    const { scrollTop, selectionStart } = dom.editorInput;
+    const caret = applyPanguSpacing(state.markdown.slice(0, selectionStart)).length;
+    dom.editorInput.focus({ preventScroll: true });
+    dom.editorInput.select();
+    // The editing command keeps the change on the browser's undo stack.
+    if (!document.execCommand('insertText', false, spaced)) {
+      dom.editorInput.value = spaced;
+      state.markdown = spaced;
+      renderPreview();
+    }
+    dom.editorInput.setSelectionRange(caret, caret);
+    dom.editorInput.scrollTop = scrollTop;
+    showToast('已补充中英文之间的空格，可以撤销');
   });
 
   dom.btnImportMd.addEventListener('click', () => {
@@ -2012,8 +2096,9 @@ function bindEvents() {
 
   dom.modalBtnCopyHtml.addEventListener('click', async () => {
     try {
+      if (!(await finishArticle())) return;
       await navigator.clipboard.writeText(buildPublishArticle().outerHTML);
-      showToast('已复制全量内联 HTML 源码');
+      showDeliveryToast('已复制全量内联 HTML 源码');
     } catch {
       showToast('复制失败');
     }
@@ -2032,18 +2117,19 @@ function bindEvents() {
 
   dom.modalBtnDownloadHtml.addEventListener('click', async () => {
     if (dom.modalBtnDownloadHtml.disabled) return;
-    const article = dom.previewContent.querySelector('#wechat-article-root');
-    const title = document.getElementById('active-doc-title').textContent;
-    const filename = documentFilename('html');
-    const customCss = state.style.customCss || '';
     dom.modalBtnDownloadHtml.disabled = true;
     dom.publishModal.close();
-    showToast('正在内嵌图片和公式资源…');
     try {
+      if (!(await finishArticle())) return;
+      const article = dom.previewContent.querySelector('#wechat-article-root');
+      const title = document.getElementById('active-doc-title').textContent;
+      const filename = documentFilename('html');
+      const customCss = state.style.customCss || '';
+      showToast('正在内嵌图片资源…');
       const { exportOfflineArticle } = await import('./offlineExport.js');
       const standalone = await exportOfflineArticle(article, title, customCss);
       downloadBlob(standalone, filename, 'text/html;charset=utf-8');
-      showToast('已导出可离线打开的 HTML 网页');
+      showDeliveryToast('已导出可离线打开的 HTML 网页');
     } catch (error) {
       console.error(error);
       showToast(error.message || '资源内嵌失败，请重试');
@@ -2061,12 +2147,14 @@ function bindEvents() {
 }
 
 function activateDraft(draft) {
+  flushRender();
   state.componentIndex = -1;
   state.beforeProof = false;
   state.specimenActive = false;
   state.activeDocId = draft.id;
   state.markdown = draft.content ?? '';
   state.style = mergeStyle(draft.style ?? state.defaultStyle);
+  recordedStyle = JSON.stringify(state.style);
   if (state.viewMode === 'style') state.proofBaseline = structuredClone(state.style);
   dom.editorInput.value = state.markdown;
   dom.editorInput.scrollTop = 0;
@@ -2076,7 +2164,8 @@ function activateDraft(draft) {
 }
 
 function createDraft(content = '', title = '未命名文稿') {
-  const draft = { id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title, tag: '草稿', content };
+  flushRender();
+  const draft = { id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title, tag: '草稿', content, updatedAt: Date.now() };
   state.docs.unshift(draft);
   activateDraft(draft);
 }
@@ -2087,9 +2176,9 @@ async function importDraft(file) {
     return;
   }
   try {
-    createDraft(await file.text(), file.name.replace(/\.[^.]+$/, ''));
+    createDraft(decodeText(await file.arrayBuffer()), file.name.replace(/\.[^.]+$/, ''));
     dom.editorInput.focus();
-    showToast(`已导入为新文稿：${file.name}`);
+    showToast(state.removedTags.length ? `已导入。${removedContentNote(state.removedTags)}` : `已导入为新文稿：${file.name}`);
   } catch {
     showToast('读取文件失败，请重试');
   }
@@ -2397,6 +2486,11 @@ function watchForBuildUpdate() {
 }
 
 function init() {
+  window.addEventListener('storage', adoptOtherTabChanges);
+  window.addEventListener('pagehide', flushRender);
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') flushRender();
+  });
   buildStyleControls();
   dom.editorInput.value = state.markdown;
   syncStylePanelUI();
@@ -2407,6 +2501,7 @@ function init() {
   renderPreview();
   bindEvents();
   watchForBuildUpdate();
+  if (loadedDocs.recovered) showToast('文稿库数据已损坏，原始内容已保留为一篇文稿');
 }
 
 init();

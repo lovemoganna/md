@@ -62,7 +62,7 @@ test('external footnotes keep their literal address and escape Markdown labels',
     '[A < B](//example.com/path?q=1&lang=zh)',
     { ...DEFAULT_STYLE_STATE, footnoteLinks: true },
   ).html;
-  assert.match(html, /A &lt; B: <span[^>]*>https:\/\/example\.com\/path\?q=1&amp;lang=zh<\/span>/);
+  assert.match(html, /<\/span> A &lt; B<\/p><p[^>]*>https:\/\/example\.com\/path\?q=1&amp;lang=zh<\/p>/);
 });
 
 test('footnotes group repeated external links and keep WeChat article links as anchors', () => {

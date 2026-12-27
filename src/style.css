@@ -1602,7 +1602,9 @@ select:focus-visible, textarea:focus-visible, a:focus-visible {
   overflow-wrap: anywhere;
 }
 .wechat-canvas-card.wechat-dark-sim { border-color: #3d493f; }
-.wechat-preview-content { padding: 28px clamp(17px, 2.1vw, 38px) 36px; }
+/* Containment keeps positioned article content from covering the editor. */
+#wechat-preview-content { position: relative !important; }
+.wechat-preview-content { contain: paint; padding: 28px clamp(17px, 2.1vw, 38px) 36px; }
 /* Dark simulation keeps code themes independent from article colors. */
 .wechat-dark-sim .article-callout,
 .wechat-dark-sim .article-brand,
@@ -1619,7 +1621,8 @@ select:focus-visible, textarea:focus-visible, a:focus-visible {
 .wechat-dark-sim .article-brand-header span:first-child { background-color: #354940 !important; }
 .wechat-dark-sim #wechat-article-root strong,
 .wechat-dark-sim .sim-back,
-.wechat-dark-sim a { color: #add6bd !important; }
+.wechat-dark-sim :is(a, sup, .article-notes span, .article-footnotes span) { color: #add6bd !important; }
+.wechat-dark-sim .article-footnotes p[style*="background-color"] { background-color: #242826 !important; }
 .wechat-dark-sim .article-highlight,
 .wechat-dark-sim :not(pre) > code { color: #e0ebce !important; background-color: #354940 !important; }
 .wechat-dark-sim .article-table :is(td, th) { border-color: #4a5750 !important; }
@@ -1894,6 +1897,8 @@ dialog.modal-backdrop::backdrop { background: #102c2280; }
 .delivery-copy .modal-action-card { gap: 5px; padding: 13px 15px; }
 .delivery-copy .modal-action-card[hidden] { display: none; }
 .delivery-copy .text-link-btn { justify-self: start; min-height: 38px; }
+.delivery-note { margin: 0 4px 4px; color: var(--text-secondary); font-size: 12px; line-height: 1.6; }
+.delivery-note[hidden] { display: none; }
 .delivery-files { margin-top: 6px; border-top: 1px solid var(--border-light); }
 .delivery-files h3 { margin: 13px 0 6px; color: var(--ink); font-size: 12px; font-weight: 650; }
 .delivery-file {

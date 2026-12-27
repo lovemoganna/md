@@ -1,12 +1,6 @@
-import katexCss from 'katex/dist/katex.min.css?raw';
 import codeCopyScript from './offlineCodeCopy.js?raw';
+import { restoreExternalLinks } from './wechatPublish.js';
 
-const fontFiles = import.meta.glob('../node_modules/katex/dist/fonts/*.woff2', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-});
-const fontsByName = new Map(Object.entries(fontFiles).map(([name, url]) => [name.split('/').at(-1), url]));
 const cssUrl = /url\(\s*(?:"([^"]*)"|'([^']*)'|([^)'"]+))\s*\)/gi;
 
 function blobDataUrl(blob) {
@@ -18,12 +12,12 @@ function blobDataUrl(blob) {
   });
 }
 
-async function embedCssUrls(css, getAsset, resolveUrl = (url) => url) {
+async function embedCssUrls(css, getAsset) {
   const matches = [...css.matchAll(cssUrl)];
   const replacements = await Promise.all(matches.map(async (match) => {
     const url = (match[1] ?? match[2] ?? match[3]).trim();
     if (!url || /^(?:data:|#)/i.test(url)) return match[0];
-    return `url("${await getAsset(resolveUrl(url))}")`;
+    return `url("${await getAsset(url)}")`;
   }));
   let index = 0;
   return css.replace(cssUrl, () => replacements[index++]);
@@ -38,6 +32,7 @@ export async function exportOfflineArticle(source, title, customCss) {
     button.closest('section')?.removeAttribute('data-wechat-strip');
   }
   article.querySelectorAll('[data-wechat-strip="true"]').forEach((node) => node.remove());
+  restoreExternalLinks(article);
   const assets = new Map();
   const getAsset = (path) => {
     const url = new URL(path, document.baseURI);
@@ -77,19 +72,6 @@ export async function exportOfflineArticle(source, title, customCss) {
     if (/url\(/i.test(inline)) node.setAttribute('style', await embedCssUrls(inline, getAsset));
   }));
   const localCustomCss = await embedCssUrls(customCss, getAsset);
-  let localMathCss = '';
-  if (article.querySelector('.katex')) {
-    const modernFonts = katexCss.replace(
-      /src:(url\(fonts\/[^)]+\.woff2\)\s*format\("woff2"\))[^;}]+/g,
-      'src:$1'
-    );
-    localMathCss = await embedCssUrls(modernFonts, getAsset, (path) => {
-      const url = fontsByName.get(path.split('/').at(-1));
-      if (!url) throw new Error('公式字体无法内嵌');
-      return url;
-    });
-  }
-
   const pageTitle = document.createElement('title');
   pageTitle.textContent = title;
   return `<!DOCTYPE html>
@@ -104,7 +86,6 @@ ${pageTitle.outerHTML}
   #copy-status:not(:empty) { position: fixed; bottom: 16px; right: 16px; padding: 8px 12px; color: white; background: #24292f; border-radius: 6px; }
   dialog { max-width: min(90vw, 560px); }
   dialog textarea { display: block; box-sizing: border-box; width: min(80vw, 500px); height: 9em; margin-bottom: 12px; }
-  ${localMathCss}
   ${localCustomCss.replace(/<\/style/gi, '<\\/style')}
 </style>
 </head>

@@ -6,7 +6,8 @@
   <title>墨韵 · 微信 Markdown 排版工作室 | WeChat Markdown Studio</title>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet" />
+  <!-- Loaded as a print sheet first so an unreachable font host cannot block the editor. -->
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Noto+Serif+SC:wght@500;700&display=swap" rel="stylesheet" media="print" onload="this.media='all'" />
 </head>
 <body>
   <div id="app-shell" class="app-shell mode-split drawer-closed">
@@ -501,13 +502,16 @@
           <div class="delivery-copy">
             <button type="button" id="modal-btn-copy-rich" class="modal-action-card primary">
               <strong>复制公众号排版</strong>
-              <span>保留排版样式，并附上外链地址</span>
+              <span>附上外链地址，代码可长按选择并保留原始缩进</span>
             </button>
             <button type="button" id="modal-btn-copy-native-code" class="modal-action-card" hidden>
               <strong>复制排版，使用微信代码块</strong>
               <span>交给微信渲染代码块，保留换行与缩进</span>
             </button>
             <button type="button" id="modal-btn-copy-html" class="text-link-btn">复制 HTML 源码</button>
+            <p id="modal-content-note" class="delivery-note" hidden></p>
+            <p id="modal-image-note" class="delivery-note" hidden></p>
+            <p id="modal-external-link-note" class="delivery-note" hidden>正文外链需要已认证并开通微信支付的服务号。其他账号的读者可长按文末网址复制，最重要的一个链接可以填到公众号后台的「原文链接」。</p>
           </div>
           <div class="delivery-files">
             <h3>下载文件</h3>
