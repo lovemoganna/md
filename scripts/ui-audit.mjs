@@ -16,6 +16,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { preview } from 'vite';
 
+for (const arg of process.argv.slice(2)) {
+  if (!/^--(only|widths|shots|url)=./.test(arg)) throw new Error(`Unknown option ${arg}. Use --only=, --widths=, --shots= or --url=.`);
+}
 const option = (name) => process.argv.find((arg) => arg.startsWith(`--${name}=`))?.split('=')[1];
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -25,12 +28,14 @@ const VIEWPORTS = [
   { width: 768, height: 1024, touch: true },
   { width: 390, height: 844, touch: true },
   { width: 320, height: 640, touch: true },
+  { width: 667, height: 375, touch: true },
 ];
 
 const click = (id) => `document.getElementById('${id}').click();`;
 const type = (text) => `(() => { const input = document.getElementById('md-editor-input'); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input')); })();`;
 const styleTab = (name) => `${click('btn-toggle-style-drawer')} document.querySelector('[data-style-tab="${name}"]').click();`;
 const component = (name) => `${styleTab('component')} document.querySelector('[data-component="${name}"]').click();`;
+const MANY_DRAFTS = `for (let i = 0; i < 20; i++) document.getElementById('btn-new-doc').click(); ${type(Array.from({ length: 50 }, (_, i) => `## 小节 ${i + 1}`).join('\n\n'))}`;
 const LONG_TITLE = `# ${'很长的文章标题没有任何空格'.repeat(6)}averyveryverylongwordwithoutanybreaks\n\n正文`;
 
 const STATES = {
@@ -43,6 +48,7 @@ const STATES = {
   'preview-phone-dark': `${click('btn-view-preview')} ${click('btn-sim-chrome')} ${click('btn-sim-dark')}`,
   library: click('btn-toggle-sidebar'),
   'library-long-title': `${type(LONG_TITLE)} ${click('btn-toggle-sidebar')}`,
+  'library-many': `${MANY_DRAFTS} ${click('btn-toggle-sidebar')}`,
   'style-basic': `${styleTab('basic')} ${click('btn-explore-themes')}`,
   'style-compare': `${styleTab('basic')} document.querySelector('[data-theme-id="minimal"]').click(); ${click('btn-compare-style')}`,
   ...Object.fromEntries(['heading', 'list', 'quote', 'image', 'table', 'code', 'math', 'link', 'divider']
@@ -55,6 +61,17 @@ const STATES = {
   'export-long-title': `${type(LONG_TITLE)} ${click('btn-publish-modal')}`,
   toast: `${click('btn-toggle-sidebar')} ${click('btn-new-doc')}`,
   update: `document.getElementById('build-update').hidden = false;`,
+};
+
+/** What must be on screen, so a state that failed to open is not counted as checked. */
+const expected = (state) => {
+  if (state.startsWith('component-')) return `#component-${state === 'component-specimen' ? 'quote' : state.slice(10)}`;
+  return {
+    'write-insert-menu': '.editor-more-options', 'write-save-error': '[data-save-error]',
+    'style-basic': '#ctrl-theme-gallery', 'style-compare': '#btn-compare-style[aria-pressed="true"]',
+    'style-brand': '#input-footer-cta', 'style-advanced': '#custom-css-input',
+    'export-toast': '.toast-item', toast: '.toast-item', update: '#build-update',
+  }[state] || { write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
 };
 
 /** Runs in the page. Article content follows the author's theme and is skipped. */
@@ -85,6 +102,9 @@ function measure({ touch }) {
     if (/auto|scroll/.test(style.overflowX) && element.scrollWidth > element.clientWidth + 1 && element.id !== 'preview-scroll-container') {
       report('sideways-scroll', element, `${element.scrollWidth} > ${element.clientWidth}`);
     }
+    if (texts.length && /hidden|clip/.test(style.overflowY) && element.scrollHeight > element.clientHeight + 2) {
+      report('text-clipped', element, `${element.scrollHeight} high in ${element.clientHeight}`);
+    }
     if (!texts.length || element.localName === 'option') continue;
     if (parseFloat(style.fontSize) < 12) report('small-text', element, style.fontSize);
     const range = document.createRange();
@@ -99,12 +119,21 @@ function measure({ touch }) {
   }
 
   const controls = elements.filter((element) => element.matches('button, a[href], input:not([type="file"]), select, textarea, summary'));
-  const smallest = touch ? 44 : 24;
+  const scrolls = (element) => {
+    for (let node = element.parentElement; node; node = node.parentElement) {
+      if (/auto|scroll/.test(getComputedStyle(node).overflowY)) return true;
+    }
+    return false;
+  };
+  const smallest = touch ? 44 : 28;
   for (const control of controls) {
     // A label or a wrapper can enlarge the area that reacts.
     const box = (control.matches('input[type="color"]') ? control.closest('label') : control).getBoundingClientRect();
     if (Math.round(box.height) < smallest || Math.round(box.width) < smallest) {
       report('target-size', control, `${Math.round(box.width)}x${Math.round(box.height)} < ${smallest}`);
+    }
+    if (box.left < -1 || box.right > innerWidth + 1 || ((box.top < -1 || box.bottom > innerHeight + 1) && !scrolls(control))) {
+      report('off-screen', control, `${Math.round(box.left)},${Math.round(box.top)} to ${Math.round(box.right)},${Math.round(box.bottom)}`);
     }
     const x = box.x + box.width / 2;
     const y = box.y + box.height / 2;
@@ -139,6 +168,7 @@ function measureFocus() {
   while (surface.parentElement && /rgba\(.*, 0\)|transparent/.test(getComputedStyle(surface).backgroundColor)) surface = surface.parentElement;
   const [a, b] = [luminance(style.outlineColor), luminance(getComputedStyle(surface).backgroundColor)].sort((x, y) => y - x);
   return {
+    index: [...document.querySelectorAll('*')].indexOf(element),
     key: element.id || element.outerHTML.slice(0, 90),
     ring: style.outlineStyle !== 'none' && parseFloat(style.outlineWidth) >= 2,
     contrast: Number(((a + 0.05) / (b + 0.05)).toFixed(2)),
@@ -160,6 +190,7 @@ async function launchChrome() {
   const chrome = spawn(executable, ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${profile}`, '--no-first-run', '--hide-scrollbars', 'about:blank'], { stdio: 'ignore' });
   const portFile = join(profile, 'DevToolsActivePort');
   for (let attempt = 0; attempt < 150 && !existsSync(portFile); attempt++) await sleep(100);
+  if (!existsSync(portFile)) { chrome.kill(); throw new Error('Chrome did not start.'); }
   await sleep(200);
   const [port, path] = readFileSync(portFile, 'utf8').split('\n');
   const socket = new WebSocket(`ws://127.0.0.1:${port}${path.trim()}`);
@@ -179,7 +210,12 @@ async function launchChrome() {
       errors.get(message.sessionId)?.push(exceptionDetails.exception?.description || exceptionDetails.text);
     }
   };
+  socket.onclose = () => {
+    for (const { reject } of waiting.values()) reject(new Error('Chrome closed the connection.'));
+    waiting.clear();
+  };
   const send = (method, params = {}, sessionId) => new Promise((resolve, reject) => {
+    if (socket.readyState !== WebSocket.OPEN) { reject(new Error('Chrome is not connected.')); return; }
     waiting.set(++id, { resolve, reject });
     socket.send(JSON.stringify({ id, method, params, sessionId }));
   });
@@ -187,6 +223,7 @@ async function launchChrome() {
   return {
     async page({ width, height, touch = false }) {
       const { browserContextId } = await send('Target.createBrowserContext');
+      await send('Browser.setDownloadBehavior', { behavior: 'deny', browserContextId });
       const { targetId } = await send('Target.createTarget', { url: 'about:blank', browserContextId });
       const { sessionId } = await send('Target.attachToTarget', { targetId, flatten: true });
       errors.set(sessionId, []);
@@ -195,6 +232,7 @@ async function launchChrome() {
       // Installed fonts only, so results do not depend on the network.
       await call('Network.setBlockedURLs', { urls: ['*fonts.googleapis.com*'] });
       await call('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 1, mobile: touch });
+      await call('Emulation.setFocusEmulationEnabled', { enabled: true });
       if (touch) await call('Emulation.setTouchEmulationEnabled', { enabled: true });
       return {
         call,
@@ -226,53 +264,65 @@ if (shots) mkdirSync(shots, { recursive: true });
 
 const server = option('url') ? null : await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'silent' });
 const url = option('url') || `http://127.0.0.1:${server.httpServer.address().port}/`;
+const screens = VIEWPORTS.filter(({ width }) => !widths || widths.includes(width))
+  .flatMap((viewport) => Object.entries(STATES).filter(([key]) => !only || only.includes(key)).map(([state, setup]) => ({ viewport, state, setup })));
+const missing = [...(only || []).filter((key) => !STATES[key]), ...(widths || []).filter((value) => !VIEWPORTS.some(({ width }) => width === value))];
+if (missing.length) throw new Error(`Unknown state or width: ${missing.join(', ')}`);
+
 const chrome = await launchChrome();
 const findings = new Map();
 let checked = 0;
 
-try {
-  for (const viewport of VIEWPORTS.filter(({ width }) => !widths || widths.includes(width))) {
-    for (const [state, setup] of Object.entries(STATES).filter(([key]) => !only || only.includes(key))) {
-      const page = await chrome.page(viewport);
-      await page.call('Page.navigate', { url });
-      for (let attempt = 0; attempt < 100 && !(await page.run(`!!document.querySelector('[data-doc-id]')`)); attempt++) await sleep(50);
-      await page.run(setup);
-      await sleep(350);
-      const issues = await page.run(`(${measure})(${JSON.stringify(viewport)})`);
+async function auditScreens() {
+  while (screens.length) {
+    const { viewport, state, setup } = screens.shift();
+    const page = await chrome.page(viewport);
+    await page.call('Page.navigate', { url });
+    for (let attempt = 0; attempt < 100 && !(await page.run(`!!document.querySelector('[data-doc-id]')`)); attempt++) await sleep(50);
+    await page.run(setup);
+    await sleep(350);
+    const target = expected(state);
+    const ready = `!!document.querySelector(${JSON.stringify(target)})?.checkVisibility({ visibilityProperty: true })`;
+    for (let attempt = 0; attempt < 40 && !(await page.run(ready)); attempt++) await sleep(50);
+    if (!(await page.run(ready))) throw new Error(`${state} at ${viewport.width}: ${target} did not appear`);
+    const issues = await page.run(`(${measure})(${JSON.stringify(viewport)})`);
 
-      await page.run(axe);
-      const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
-        .then(({ violations }) => violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, any }) => ({ target: target.join(' '), detail: any[0]?.message.slice(0, 150) || '' })) })))`);
-      for (const { id, nodes } of violations) for (const { target, detail } of nodes) issues.push({ check: `axe:${id}`, target, detail });
-      if (shots) {
-        const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
-        writeFileSync(join(shots, `${state}-${viewport.width}.png`), Buffer.from(data, 'base64'));
-      }
-
-      if (!viewport.touch) {
-        const seen = new Set();
-        for (let step = 0; step < 90; step++) {
-          for (const event of ['keyDown', 'keyUp']) await page.call('Input.dispatchKeyEvent', { type: event, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
-          const focus = await page.run(`(${measureFocus})()`);
-          if (!focus) continue;
-          if (seen.has(focus.key)) break;
-          seen.add(focus.key);
-          if (!focus.ring) issues.push({ check: 'focus-ring', target: focus.key, detail: 'no visible ring' });
-          else if (focus.contrast < 3) issues.push({ check: 'focus-ring', target: focus.key, detail: `contrast ${focus.contrast} < 3` });
-          if (!focus.visible) issues.push({ check: 'focus-hidden', target: focus.key, detail: 'focused outside the viewport' });
-        }
-      }
-      for (const error of page.errors) issues.push({ check: 'script-error', target: 'page', detail: error.split('\n')[0] });
-      for (const { check, target, detail } of issues) {
-        const key = `${check}\t${target}`;
-        const entry = findings.get(key) || { detail, places: [] };
-        entry.places.push(`${state}@${viewport.width}`);
-        findings.set(key, entry);
-      }
-      checked += 1;
-      await page.close();
+    await page.run(axe);
+    const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
+      .then(({ violations }) => violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, any }) => ({ target: target.join(' '), detail: any[0]?.message.slice(0, 150) || '' })) })))`);
+    for (const { id, nodes } of violations) for (const { target, detail } of nodes) issues.push({ check: `axe:${id}`, target, detail });
+    if (shots) {
+      const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
+      writeFileSync(join(shots, `${state}-${viewport.width}.png`), Buffer.from(data, 'base64'));
     }
+
+    if (!viewport.touch) {
+      const seen = new Set();
+      for (let step = 0; step < 200; step++) {
+        for (const event of ['keyDown', 'keyUp']) await page.call('Input.dispatchKeyEvent', { type: event, key: 'Tab', code: 'Tab', windowsVirtualKeyCode: 9 });
+        const focus = await page.run(`(${measureFocus})()`);
+        if (!focus) continue;
+        if (seen.has(focus.index)) break;
+        seen.add(focus.index);
+        if (!focus.ring) issues.push({ check: 'focus-ring', target: focus.key, detail: 'no visible ring' });
+        else if (focus.contrast < 3) issues.push({ check: 'focus-ring', target: focus.key, detail: `contrast ${focus.contrast} < 3` });
+        if (!focus.visible) issues.push({ check: 'focus-hidden', target: focus.key, detail: 'focused outside the viewport' });
+      }
+    }
+    for (const error of page.errors) issues.push({ check: 'script-error', target: 'page', detail: error.split('\n')[0] });
+    for (const { check, target, detail } of issues) {
+      const key = `${check}\t${target}`;
+      const entry = findings.get(key) || { detail, places: [] };
+      entry.places.push(`${state}@${viewport.width}`);
+      findings.set(key, entry);
+    }
+    checked += 1;
+    await page.close();
   }
+}
+
+try {
+  await Promise.all(Array.from({ length: 4 }, auditScreens));
 } finally {
   await chrome.close();
   await server?.close();

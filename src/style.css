@@ -20,7 +20,7 @@ html, body {
   outline-offset: 2px;
 }
 .top-navbar :focus-visible,
-.sim-dark-bg .preview-scroll-container:focus-visible { outline-color: var(--focus-ring-inverse); }
+.sim-dark-bg :is(.preview-scroll-container, .floating-up-btn):focus-visible { outline-color: var(--focus-ring-inverse); }
 
 .sr-only {
   position: absolute;
@@ -32,7 +32,7 @@ html, body {
   clip-path: inset(50%);
   border: 0;
 }
-.hidden { display: none !important; }
+.hidden, .app-shell [hidden] { display: none !important; }
 .icon {
   display: block;
   flex: none;
@@ -74,7 +74,7 @@ html, body {
   /* Listing the properties keeps the focus ring out of the transition. */
   transition: background-color var(--motion-fast), border-color var(--motion-fast), color var(--motion-fast);
 }
-:is(.md-tool-btn, .editor-more summary, .toc-item-btn, .doc-item-btn, .style-cat-tab):hover {
+:where(.md-tool-btn, .editor-more summary, .toc-item-btn, .doc-item-btn, .style-cat-tab):hover {
   background: var(--bg-hover);
   color: var(--text-strong);
 }
@@ -140,8 +140,13 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   min-height: var(--control-height-nested);
   padding-inline: var(--space-8);
 }
-.device-btn:hover:not(:disabled) { color: var(--text-strong); background: var(--bg-selected); }
-.device-btn[aria-pressed="true"] { background: var(--bg-control); color: var(--text-strong); box-shadow: var(--shadow-raised); }
+.device-btn:hover { color: var(--text-strong); background: var(--bg-selected); }
+.device-btn[aria-pressed="true"] {
+  border-color: var(--border-active);
+  background: var(--bg-control);
+  color: var(--text-strong);
+  font: var(--type-body-strong);
+}
 
 /* Shell and navigation ----------------------------------------------------- */
 
@@ -149,6 +154,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   display: flex;
   flex-direction: column;
   width: 100%;
+  height: 100%;
   height: 100dvh;
   font: var(--type-body);
 }
@@ -188,7 +194,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 #btn-copy-wechat:hover { background: var(--bg-highlight-hover); }
 .view-tab { padding-inline: var(--space-12); color: var(--text-inverse-muted); }
 .view-tab:hover { color: var(--text-inverse); }
-.view-tab[aria-pressed="true"] { background: var(--bg-selected); color: var(--text-strong); }
+.view-tab[aria-pressed="true"] { background: var(--bg-selected); color: var(--text-strong); font: var(--type-body-strong); }
 
 .build-update {
   display: flex;
@@ -201,7 +207,6 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   background: var(--bg-selected);
   color: var(--text-strong);
 }
-.build-update[hidden] { display: none; }
 
 .workspace-grid {
   position: relative;
@@ -242,19 +247,21 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   display: flex;
   flex-direction: column;
   width: min(360px, 100%);
+  overflow-y: auto;
   background: var(--bg-panel);
   box-shadow: var(--shadow-overlay);
 }
+.doc-outline-sidebar .pane-head { position: sticky; z-index: 1; top: 0; }
+/* Both lists scroll on their own. In a short window they keep this height and the panel scrolls. */
 .sidebar-section {
   display: flex;
   flex-direction: column;
   gap: var(--space-8);
+  flex: 1 0 180px;
   min-height: 0;
   padding: var(--space-12) var(--space-20);
-  border-bottom: 1px solid var(--border-light);
 }
-.sidebar-section:first-of-type { max-height: 55%; }
-.sidebar-section:last-of-type { flex: 1; border-bottom: 0; }
+.draft-section { flex: 0 0 auto; max-height: max(180px, 55%); border-bottom: 1px solid var(--border-light); }
 .sidebar-head {
   display: flex;
   align-items: center;
@@ -332,7 +339,10 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: var(--space-4);
+  max-height: calc(100dvh - 184px);
   padding: var(--space-8);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   border: 1px solid var(--border-control);
   border-radius: var(--radius-container);
   background: var(--bg-panel);
@@ -344,7 +354,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   display: block;
   width: 100%;
   height: 100%;
-  padding: var(--space-20) clamp(var(--space-20), 2vw, 36px) var(--space-32);
+  padding: var(--space-20) clamp(var(--space-20), 2vw, var(--space-32)) var(--space-32);
   border: 0;
   background: transparent;
   color: var(--text-primary);
@@ -393,12 +403,11 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   color: var(--text-secondary);
   font: var(--type-caption);
 }
-.proof-info[hidden] { display: none; }
 #proof-version { flex: none; color: var(--text-strong); font: var(--type-caption-strong); }
 .preview-scroll-container {
   flex: 1;
   min-height: 0;
-  padding: var(--space-32) clamp(var(--space-12), 2.2vw, 40px) 60px;
+  padding: var(--space-32) clamp(var(--space-12), 2.2vw, var(--space-32)) var(--space-32);
   overflow: auto;
   scrollbar-gutter: stable;
 }
@@ -412,7 +421,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 }
 
 /* The toolbar follows its own pane, which is narrow on tablets as well as phones. */
-@container preview (max-width: 639px) {
+@container preview (max-width: 679px) {
   .preview-head {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
@@ -433,6 +442,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   display: flex;
   flex: 0 0 clamp(320px, 29vw, 372px);
   flex-direction: column;
+  min-width: 0;
   border-left: 1px solid var(--border-light);
   background: var(--bg-panel);
 }
@@ -474,6 +484,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .style-drawer-scroll { flex: 1; min-height: 0; padding: 0 var(--space-16) var(--space-32); overflow-y: auto; }
 .style-section {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-8);
   padding: var(--space-16) 0;
   border-bottom: 1px solid var(--border-light);
@@ -533,11 +544,9 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .component-nav { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--space-4); }
 .component-picker { display: none; }
 #component-occurrences { display: flex; align-items: center; gap: var(--space-6); padding-top: var(--space-12); }
-#component-occurrences[hidden] { display: none; }
 #component-occurrences .proof-compare { padding: 0; }
 #component-position { min-width: 40px; color: var(--text-secondary); font: var(--type-data); text-align: center; }
 .component-settings { display: grid; gap: var(--space-12); min-width: 0; padding: var(--space-16) 0; }
-.component-settings[hidden] { display: none; }
 .component-settings h3 { margin: 0; color: var(--text-strong); font: var(--type-heading); }
 
 .brand-fields-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-10) var(--space-8); }
@@ -545,7 +554,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .brand-fields-grid > .full { grid-column: 1 / -1; }
 
 .user-presets-list { display: flex; flex-wrap: wrap; gap: var(--space-8); }
-.preset-row { display: flex; gap: var(--space-4); max-width: 100%; }
+.preset-row { display: flex; gap: var(--space-4); min-width: 0; max-width: 100%; }
+.preset-name { overflow: hidden; text-overflow: ellipsis; }
 .preset-io-btns { display: flex; gap: var(--space-12); }
 .custom-css-textarea { padding-block: var(--space-8); font-family: var(--ref-font-mono); resize: vertical; }
 
@@ -597,14 +607,12 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   cursor: pointer;
   transition: background-color var(--motion-fast);
 }
-.modal-action-card[hidden] { display: none; }
 .modal-action-card:hover { background: var(--bg-hover); }
 .modal-action-card.primary { border-color: var(--bg-primary); background: var(--bg-primary); color: var(--text-inverse); }
 .modal-action-card.primary:hover { background: var(--bg-primary-hover); }
 :is(.modal-action-card, .delivery-file-label) strong { font: var(--type-body-strong); }
 :is(.modal-action-card, .delivery-file-label) span { font: var(--type-caption); }
 .delivery-note { margin: 0; color: var(--text-secondary); font: var(--type-caption); }
-.delivery-note[hidden] { display: none; }
 .delivery-files h3 { margin: 0 0 var(--space-4); color: var(--text-strong); font: var(--type-body-strong); }
 .delivery-file {
   display: flex;
@@ -666,7 +674,9 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .view-tab { flex: 1; }
   .editor-pane { width: 100%; max-width: none; border-right: 0; }
   .mode-split .preview-pane { display: none; }
-  .preview-scroll-container { padding-top: var(--space-16); }
+  .preview-scroll-container { padding-top: var(--space-10); }
+  .proof-info { padding-block: var(--space-4); }
+  .editor-more-options { max-height: calc(100dvh - 244px); }
 
   .style-drawer {
     position: absolute;
@@ -683,6 +693,33 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .mode-style .floating-up-btn { visibility: hidden; }
   .component-nav { display: none; }
   .component-picker { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-10); }
+}
+/* A small, short window has no room for the fixed rows, so the whole sheet scrolls. */
+@media (max-width: 599px) and (max-height: 560px) {
+  .style-drawer { display: block; height: 60dvh; overflow-y: auto; }
+  .style-drawer .pane-head { position: sticky; z-index: 1; top: 0; }
+  .style-drawer-scroll { overflow: visible; }
+  .mode-style .preview-scroll-container { padding-bottom: 61dvh; }
+}
+/* A landscape phone is wide enough to keep the paper and the settings side by side. */
+@media (min-width: 600px) and (max-width: 759px) and (max-height: 560px) {
+  .top-navbar { grid-template-columns: 1fr auto 1fr; padding-block: var(--space-4); }
+  .center-controls { grid-area: auto; }
+  .style-drawer {
+    position: static;
+    height: auto;
+    border-left: 1px solid var(--border-light);
+    border-radius: 0;
+    box-shadow: none;
+  }
+  .mode-style .preview-scroll-container { padding-bottom: var(--space-32); }
+  .mode-style .floating-up-btn { visibility: visible; }
+}
+/* System colours replace backgrounds, so the selected state needs its own pair. */
+@media (forced-colors: active) {
+  :is([aria-pressed="true"], [aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
+  [aria-current="true"] > * { color: inherit; }
+  :is(.swatch-dot, .color-well-swatch) { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; scroll-behavior: auto !important; }

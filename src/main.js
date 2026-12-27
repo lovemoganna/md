@@ -295,6 +295,8 @@ function showToast(message) {
   const item = document.createElement('div');
   item.className = 'toast-item';
   item.textContent = message;
+  // An open dialog is in the top layer and would cover the message.
+  (dom.publishModal.open ? dom.publishModal : dom.appShell).append(dom.toastRoot);
   dom.toastRoot.replaceChildren(item);
   setTimeout(() => {
     item.style.opacity = '0';
@@ -610,7 +612,10 @@ function renderUserPresetsList() {
     const swatch = document.createElement('span');
     swatch.className = 'swatch-dot';
     swatch.style.backgroundColor = preset.color || '#232629';
-    apply.append(swatch, preset.name);
+    const name = document.createElement('span');
+    name.className = 'preset-name';
+    name.textContent = preset.name;
+    apply.append(swatch, name);
     const remove = document.createElement('button');
     remove.className = 'panel-close';
     remove.type = 'button';
@@ -1520,6 +1525,7 @@ function bindEvents() {
     dom.publishModal.showModal();
   });
   dom.btnCloseModal.addEventListener('click', () => dom.publishModal.close());
+  dom.publishModal.addEventListener('close', () => dom.appShell.append(dom.toastRoot));
   dom.publishModal.addEventListener('click', (e) => {
     if (e.target === dom.publishModal) dom.publishModal.close();
   });
@@ -2359,10 +2365,10 @@ function setViewMode(mode) {
 function syncPanels(focusTarget) {
   dom.appShell.classList.toggle('drawer-closed', state.viewMode !== 'style');
   dom.sidebar.classList.toggle('hidden', !state.sidebarOpen);
-  dom.btnToggleSidebar.classList.toggle('active', state.sidebarOpen);
   dom.btnToggleSidebar.setAttribute('aria-expanded', String(state.sidebarOpen));
   document.getElementById('workspace-scrim').classList.toggle('hidden', !state.sidebarOpen);
   document.querySelector('.top-navbar').inert = state.sidebarOpen;
+  document.getElementById('build-update').inert = state.sidebarOpen;
   document.getElementById('editor-pane').inert = state.sidebarOpen;
   dom.previewPane.inert = state.sidebarOpen;
   dom.styleDrawer.inert = state.sidebarOpen;
@@ -2426,6 +2432,7 @@ function updatePreviewZoom(keepPosition = false) {
 
   dom.previewDimensions.textContent = `${baseWidth} px`;
   dom.zoomReset.textContent = `${state.previewZoom}%`;
+  dom.zoomReset.setAttribute('aria-label', `${state.previewZoom}%，恢复 100% 缩放`);
   const status = `校样缩放 ${state.previewZoom}%`;
   if (dom.zoomStatus.textContent !== status) dom.zoomStatus.textContent = status;
   dom.zoomFit.setAttribute('aria-pressed', String(state.fitPreviewWidth));

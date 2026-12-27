@@ -21,6 +21,8 @@
     <symbol id="icon-left" viewBox="0 0 24 24"><path d="m15 18-6-6 6-6"/></symbol>
     <symbol id="icon-right" viewBox="0 0 24 24"><path d="m9 18 6-6-6-6"/></symbol>
     <symbol id="icon-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12"/></symbol>
+    <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
+    <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/></symbol>
   </svg>
   <div id="app-shell" class="app-shell mode-split drawer-closed">
@@ -73,11 +75,11 @@
       <!-- Collapsible Left Navigation Sidebar: Multi-Document Drafts & Live TOC Outline -->
       <div id="workspace-scrim" class="workspace-scrim hidden"></div>
       <div id="doc-outline-sidebar" class="doc-outline-sidebar hidden" role="dialog" aria-modal="true" aria-label="文稿与大纲">
-        <div class="pane-head sheet-head"><h2 class="pane-title">文稿与大纲</h2><button type="button" class="panel-close" data-close-panel aria-label="关闭文稿与大纲"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></div>
-        <div class="sidebar-section">
+        <div class="pane-head"><h2 class="pane-title">文稿与大纲</h2><button type="button" class="panel-close" data-close-panel aria-label="关闭文稿与大纲"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button></div>
+        <div class="sidebar-section draft-section">
           <div class="sidebar-head">
             <h3>文稿库</h3>
-            <button type="button" id="btn-new-doc" class="mini-action-btn" title="新建空白文稿">+ 新建</button>
+            <button type="button" id="btn-new-doc" class="mini-action-btn" title="新建空白文稿"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>新建</button>
           </div>
           <div id="doc-list-container" class="doc-list-container"></div>
         </div>
@@ -92,7 +94,7 @@
 
       <!-- Left Pane: Markdown Editor + Quick Insert Toolbar -->
       <section id="editor-pane" class="editor-pane" aria-label="Markdown 编辑器">
-        <div class="pane-head editor-head"><h2 id="active-doc-title" class="pane-title"></h2><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
+        <div class="pane-head"><h2 id="active-doc-title" class="pane-title"></h2><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
         <input type="file" id="file-import-input" accept=".md,.markdown,.txt,.org" hidden />
         <div class="editor-toolbar" role="group" aria-label="Markdown 写作工具">
           <div class="toolbar-left">
@@ -144,9 +146,9 @@
           <button type="button" id="btn-sim-dark" class="device-btn" title="预览微信深色模式下的文章对比度">深色</button>
         </div>
             <div class="preview-zoom" role="group" aria-label="校样缩放">
-              <button type="button" id="btn-zoom-out" class="device-btn" aria-label="缩小校样" title="缩小校样（−）">−</button>
+              <button type="button" id="btn-zoom-out" class="device-btn" aria-label="缩小校样" title="缩小校样（−）"><svg class="icon" aria-hidden="true"><use href="#icon-minus"/></svg></button>
               <button type="button" id="btn-zoom-reset" class="device-btn zoom-value" aria-label="恢复 100% 缩放" title="恢复 100%（0）">100%</button>
-              <button type="button" id="btn-zoom-in" class="device-btn" aria-label="放大校样" title="放大校样（+）">+</button>
+              <button type="button" id="btn-zoom-in" class="device-btn" aria-label="放大校样" title="放大校样（+）"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg></button>
               <button type="button" id="btn-zoom-fit" class="device-btn" aria-label="适宽，适应校样区域的宽度" aria-pressed="false" title="适应校样区域的宽度">适宽</button>
               <span id="preview-zoom-status" class="sr-only" role="status"></span>
             </div>
@@ -195,7 +197,7 @@
 
       <!-- Right Pane: High-Customization Style Studio Panel (MECE 4-Category Architecture) -->
       <aside id="style-drawer" class="style-drawer" aria-label="文章样式">
-        <div class="pane-head sheet-head">
+        <div class="pane-head">
           <h2 class="pane-title">文章样式</h2>
           <div class="inspector-actions">
             <button type="button" id="btn-compare-style" class="proof-compare" aria-pressed="false" title="查看本次排版开始时的样式" disabled>对照原样</button>
@@ -460,7 +462,7 @@
             <div class="style-section">
               <div class="style-label-row">
                 <h3 class="style-label">我的收藏方案库</h3>
-                <button type="button" id="btn-save-user-preset" class="text-link-btn">+ 保存当前配色方案</button>
+                <button type="button" id="btn-save-user-preset" class="text-link-btn"><svg class="icon" aria-hidden="true"><use href="#icon-plus"/></svg>保存当前配色方案</button>
               </div>
               <div id="user-presets-list" class="user-presets-list"></div>
             </div>
