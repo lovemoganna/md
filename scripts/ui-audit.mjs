@@ -251,7 +251,7 @@ async function launchChrome() {
       await Promise.race([exited, sleep(3000)]);
       chrome.kill();
       await sleep(300);
-      try { rmSync(profile, { recursive: true, force: true, maxRetries: 5 }); } catch { /* Chrome may still hold a file. */ }
+      try { rmSync(profile, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* Chrome may still hold a file. */ }
     },
   };
 }
