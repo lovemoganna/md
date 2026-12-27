@@ -29,6 +29,7 @@ const VIEWPORTS = [
   { width: 390, height: 844, touch: true },
   { width: 320, height: 640, touch: true },
   { width: 667, height: 375, touch: true },
+  { width: 568, height: 320, touch: true },
 ];
 
 const click = (id) => `document.getElementById('${id}').click();`;
@@ -125,6 +126,16 @@ function measure({ touch }) {
     }
     return false;
   };
+  const blocks = elements.filter((element) => controls.includes(element) || element.matches('[role="group"]'));
+  blocks.forEach((element, index) => {
+    const a = element.getBoundingClientRect();
+    for (const other of blocks.slice(index + 1)) {
+      if (other.parentElement !== element.parentElement) continue;
+      const b = other.getBoundingClientRect();
+      if (Math.min(a.right, b.right) - Math.max(a.left, b.left) > 1 && Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 1) report('overlap', element, `with ${name(other)}`);
+    }
+  });
+
   const smallest = touch ? 44 : 28;
   for (const control of controls) {
     // A label or a wrapper can enlarge the area that reacts.

@@ -695,25 +695,28 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .component-picker { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-10); }
 }
 /* A small, short window has no room for the fixed rows, so the whole sheet scrolls. */
-@media (max-width: 599px) and (max-height: 560px) {
+@media (max-width: 567px) and (max-height: 560px) {
   .style-drawer { display: block; height: 60dvh; overflow-y: auto; }
   .style-drawer .pane-head { position: sticky; z-index: 1; top: 0; }
   .style-drawer-scroll { overflow: visible; }
   .mode-style .preview-scroll-container { padding-bottom: 61dvh; }
 }
 /* A landscape phone is wide enough to keep the paper and the settings side by side. */
-@media (min-width: 600px) and (max-width: 759px) and (max-height: 560px) {
+@media (min-width: 568px) and (max-width: 759px) and (max-height: 560px) {
   .top-navbar { grid-template-columns: 1fr auto 1fr; padding-block: var(--space-4); }
   .center-controls { grid-area: auto; }
   .style-drawer {
     position: static;
+    flex-basis: clamp(276px, 48vw, 320px);
     height: auto;
     border-left: 1px solid var(--border-light);
     border-radius: 0;
     box-shadow: none;
   }
+  .mode-style :is(.preview-head, .proof-info) { padding-inline: var(--space-6); }
   .mode-style .preview-scroll-container { padding-bottom: var(--space-32); }
   .mode-style .floating-up-btn { visibility: visible; }
+  .cols-4 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 /* System colours replace backgrounds, so the selected state needs its own pair. */
 @media (forced-colors: active) {
