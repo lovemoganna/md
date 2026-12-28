@@ -29,10 +29,10 @@ test('default component styles keep the previous article marks', () => {
   assert.match(html, />\[1\]<\/sup>/);
   assert.match(html, /<strong style="font-weight: 700; color: #285849;">粗<\/strong>/);
   assert.match(html, /<em style="font-style: italic; color: #374151;">斜<\/em>/);
-  assert.match(html, /<del style="color: #9CA3AF; text-decoration: line-through;">删<\/del>/);
+  assert.match(html, /<del style="color: #6B7280; text-decoration: line-through;">删<\/del>/);
   assert.match(html, /background: linear-gradient\(180deg, transparent 55%, rgba\(40, 88, 73, 0\.24\) 55%\)/);
   assert.match(html, /padding: 2px 6px; background-color: rgba\(40, 88, 73, 0\.08\); border-radius: 4px;/);
-  assert.match(html, /border-radius: 4px; border: 1\.5px solid #9CA3AF/);
+  assert.match(html, /border-radius: 4px; border: 1\.5px solid #7C8594/);
   assert.match(html, />\[注1\]<\/sup>/);
   assert.match(html, /background-color: #F6F7F9; border-radius: 4px;/);
 });
@@ -64,7 +64,7 @@ test('emphasis, inline code and task boxes change only their own marks', () => {
   assert.match(html, /<del style="color: #2B2F36;/);
   assert.match(html, /article-highlight" style="background-color: rgba\(40, 88, 73, 0\.16\)/);
   assert.match(html, /<code style="[^"]*background-color: transparent/);
-  assert.match(html, /border-radius: 50%; border: 1\.5px solid #9CA3AF/);
+  assert.match(html, /border-radius: 50%; border: 1\.5px solid #7C8594/);
   assert.match(html, /data-link-note|教程|未做/);
 });
 
@@ -180,7 +180,7 @@ test('SQL functions, readable comments and monospace ligatures', async () => {
   assert.ok(!spans.some((span) => span.textContent === 't'));
   const comment = spans.find((span) => span.textContent.includes('中文注释'));
   assert.doesNotMatch(comment.getAttribute('style'), /italic|#75715E/);
-  assert.equal(readableOn('#FFFFFF', '#000000', '#FFFFFF'), '#FFFFFF');
+  assert.equal(readableOn('#FFFFFF', '#000000'), '#FFFFFF');
   const mono = article('| a |\n| --- |\n| >= 1 |', { fontFamily: 'mono' });
   assert.match(mono.querySelector('td').getAttribute('style'), /font-variant-ligatures: none/);
 });

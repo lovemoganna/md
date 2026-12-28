@@ -1,10 +1,12 @@
 /**
  * Renders the production build in headless Chrome and measures the interface
  * against DESIGN.md: overflow, clipped text, covered controls, target size,
- * text size, focus rings and the WCAG rules in axe-core.
+ * text size, focus rings and the WCAG rules in axe-core. The article check
+ * measures contrast and overflow of the rendered article across its styles.
  *
  *   npm run build && npm run audit:ui
  *   npm run audit:ui -- --only=write,style-basic --shots=shots
+ *   npm run audit:ui -- --only=article
  *
  * Exits with 1 when a check fails. Set CHROME_PATH when Chrome is not found.
  */
@@ -15,6 +17,7 @@ import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { preview } from 'vite';
+import { ARTICLE_SAMPLE, measureArticle, sweepArticle } from './article-audit.mjs';
 
 for (const arg of process.argv.slice(2)) {
   if (!/^--(only|widths|shots|url)=./.test(arg)) throw new Error(`Unknown option ${arg}. Use --only=, --widths=, --shots= or --url=.`);
@@ -76,7 +79,7 @@ const expected = (state) => {
   }[state] || { write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
 };
 
-/** Runs in the page. Article content follows the author's theme and is skipped. */
+/** Runs in the page. Article content is measured separately by article-audit.mjs. */
 function measure({ touch }) {
   const issues = [];
   const name = (element) => {
@@ -295,7 +298,11 @@ const server = option('url') ? null : await preview({ preview: { port: 0, host: 
 const url = option('url') || `http://127.0.0.1:${server.httpServer.address().port}/`;
 const screens = VIEWPORTS.filter(({ width }) => !widths || widths.includes(width))
   .flatMap((viewport) => Object.entries(STATES).filter(([key]) => !only || only.includes(key)).map(([state, setup]) => ({ viewport, state, setup })));
-const missing = [...(only || []).filter((key) => !(key in STATES)), ...(widths || []).filter((value) => !VIEWPORTS.some(({ width }) => width === value))];
+const ARTICLE_WIDTHS = [1440, 768, 390, 320];
+const articleScreens = !only || only.includes('article')
+  ? VIEWPORTS.filter(({ width }) => (widths ? widths.includes(width) : ARTICLE_WIDTHS.includes(width)))
+  : [];
+const missing = [...(only || []).filter((key) => !(key in STATES) && key !== 'article'), ...(widths || []).filter((value) => !VIEWPORTS.some(({ width }) => width === value))];
 if (missing.length) throw new Error(`Unknown state or width: ${missing.join(', ')}`);
 
 const chrome = await launchChrome();
@@ -342,19 +349,41 @@ async function auditScreens() {
       }
     }
     for (const error of page.errors) issues.push({ check: 'script-error', target: 'page', detail: error.split('\n')[0] });
-    for (const { check, target, detail } of issues) {
-      const key = `${check}\t${target}`;
-      const entry = findings.get(key) || { detail, places: [] };
-      entry.places.push(`${state}@${viewport.width}`);
-      findings.set(key, entry);
-    }
+    for (const issue of issues) record(issue, `${state}@${viewport.width}`);
     checked += 1;
     await page.close();
   }
 }
 
+function record({ check, target, detail }, place) {
+  const key = `${check}\t${target}`;
+  const entry = findings.get(key) || { detail, places: [] };
+  entry.places.push(place);
+  findings.set(key, entry);
+}
+
+let articleCases = 0;
+async function auditArticle(viewport) {
+  const page = await chrome.page(viewport);
+  await page.call('Page.navigate', { url });
+  for (let attempt = 0; attempt < 100 && !(await page.run(`!!document.querySelector('[data-doc-id]')`)); attempt++) await sleep(50);
+  await page.run(`${type(ARTICLE_SAMPLE)} ${click('btn-view-preview')}`);
+  const loaded = `!!document.querySelector('.article-math svg') && document.querySelectorAll('pre code span').length > 3`;
+  for (let attempt = 0; attempt < 150 && !(await page.run(loaded)); attempt++) await sleep(100);
+  if (!(await page.run(loaded))) throw new Error(`article at ${viewport.width}: formulas or code highlighting did not load`);
+  if (shots) {
+    const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
+    writeFileSync(join(shots, `article-${viewport.width}.png`), Buffer.from(data, 'base64'));
+  }
+  const { cases, issues } = await page.run(`(${sweepArticle})(${JSON.stringify(String(measureArticle))})`);
+  articleCases += cases;
+  for (const issue of issues) for (const place of issue.places) record(issue, `${place}@${viewport.width}`);
+  for (const error of page.errors) record({ check: 'script-error', target: 'page', detail: error.split('\n')[0] }, `article@${viewport.width}`);
+  await page.close();
+}
+
 try {
-  await Promise.all(Array.from({ length: 4 }, auditScreens));
+  await Promise.all([...Array.from({ length: 4 }, auditScreens), ...articleScreens.map(auditArticle)]);
 } finally {
   await chrome.close();
   await server?.close();
@@ -365,5 +394,5 @@ for (const [check, entries] of Object.entries(byCheck)) {
   console.log(`\n${check}: ${entries.length}`);
   for (const { target, detail, places } of entries) console.log(`  ${target}  ${detail}  [${places.length}: ${places.slice(0, 3).join(', ')}]`);
 }
-console.log(`\n${checked} screens checked, ${findings.size} different problems.`);
+console.log(`\n${checked} screens and ${articleCases} article styles checked, ${findings.size} different problems.`);
 process.exit(findings.size ? 1 : 0);

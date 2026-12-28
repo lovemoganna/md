@@ -5,7 +5,7 @@
 // 3 Image Frames, WeChat Header & Footer Cards
 // ============================================================================
 
-import { Marked } from 'marked';
+import { Marked, Tokenizer } from 'marked';
 import {
   THEME_PRESETS,
   CODE_THEMES,
@@ -14,6 +14,9 @@ import {
 } from './themes.js';
 import { isPlainLanguage, isTextDiagram, markSqlFunctions, resolveCodeLanguage } from './codeLanguage.js';
 import { hasBoxDrawing, renderTextDiagram } from './textDiagram.js';
+import { ensureReadableText, readableOn } from './articleContrast.js';
+
+export { readableOn };
 
 export function hexToRgba(hex, alpha = 1) {
   const clean = (hex || '#232629').replace('#', '');
@@ -199,6 +202,7 @@ export function applyPanguSpacing(markdown) {
       .replace(/([A-Za-z0-9])([\u4e00-\u9fa5])/g, '$1 $2')));
 }
 
+const cjkPunctuation = /^[，。；、！？）》」』】”’（《「『【“‘：…]$/;
 const cjkChar = '[\\u3400-\\u9fff，。、；：！？）》」』】”’]';
 const cjkNext = '[\\u3400-\\u9fff，。、；：！？（《「『【“‘]';
 const strayCjkSpace = new RegExp(`(${cjkChar})[ \\u00A0\\u3000]+(?=${cjkNext})`, 'g');
@@ -258,37 +262,8 @@ export function stripLeadingOrgToc(text) {
  * Convert highlight.js HTML (<span class="hljs-keyword">...</span>)
  * into pure inline-styled spans so WeChat Official Account preserves colors.
  */
-const channels = (hex) => {
-  const clean = hex.replace('#', '');
-  const full = clean.length === 3 ? [...clean].map((c) => c + c).join('') : clean;
-  return [0, 2, 4].map((at) => parseInt(full.slice(at, at + 2), 16));
-};
-const luminance = (rgb) => {
-  const [r, g, b] = rgb.map((v) => (v / 255 <= 0.03928 ? v / 255 / 12.92 : ((v / 255 + 0.055) / 1.055) ** 2.4));
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-};
-const contrast = (a, b) => {
-  const [hi, lo] = [luminance(a), luminance(b)].sort((x, y) => y - x);
-  return (hi + 0.05) / (lo + 0.05);
-};
-
-/** Move a dim colour toward the text colour until it reads on the background. */
-export function readableOn(color, background, toward, minimum = 4.5) {
-  if (![color, background, toward].every((value) => /^#(?:[\da-f]{3}|[\da-f]{6})$/i.test(value || ''))) return color;
-  const from = channels(color);
-  const bg = channels(background);
-  const to = channels(toward);
-  if (contrast(from, bg) >= minimum) return color;
-  for (let step = 1; step <= 20; step++) {
-    const mixed = from.map((v, i) => Math.round(v + (to[i] - v) * step / 20));
-    if (contrast(mixed, bg) >= minimum) return `#${mixed.map((v) => v.toString(16).padStart(2, '0')).join('').toUpperCase()}`;
-  }
-  return toward;
-}
-
 function inlineHighlightTokens(highlightedHtml, codeThemeObj, commentStyle = 'auto') {
   const tokens = codeThemeObj.tokens || {};
-  const comment = tokens.comment && readableOn(tokens.comment, codeThemeObj.bg, codeThemeObj.fg);
   return highlightedHtml.replace(
     /<span class="([^"]+)">/g,
     (match, classList, offset) => {
@@ -302,7 +277,6 @@ function inlineHighlightTokens(highlightedHtml, codeThemeObj, commentStyle = 'au
         if (tokens[key]) {
           color = tokens[key];
           if (key === 'comment') {
-            color = comment;
             const body = highlightedHtml.slice(offset + match.length, highlightedHtml.indexOf('</span>', offset));
             // Slanted Chinese is hard to read at code sizes.
             const slant = commentStyle === 'italic' || (commentStyle === 'auto' && !/[\u3400-\u9fff]/.test(body));
@@ -427,8 +401,8 @@ function renderHeadingVariant(
         return `<h2${idAttr} style="margin: ${space(26, 14)}; padding: 2px 0 2px 11px; font-family: ${headingFontCss}; font-size: ${size}; font-weight: 700; color: #1F2329; border-left: 4px solid ${primary}; line-height: 1.4;">${text}</h2>`;
       case 'index-editorial':
         return `<h2${idAttr} style="margin: ${space(28, 14)}; padding: 0 0 8px 0; font-family: ${headingFontCss}; font-size: ${size}; font-weight: 700; color: #1F2329; border-bottom: 1px solid ${hexToRgba(primary, 0.22)}; line-height: 1.4; display: flex; align-items: baseline; gap: 8px;">
-          <span style="font-family: Georgia, 'Noto Serif SC', serif; font-size: ${basePx + 7}px; font-weight: 700; color: ${primary}; font-style: italic; letter-spacing: -0.02em;">${numStr}</span>
-          <span style="color: ${hexToRgba(primary, 0.35)}; font-weight: 300;">/</span>
+          <span style="flex-shrink: 0; white-space: nowrap; font-family: Georgia, 'Noto Serif SC', serif; font-size: ${basePx + 7}px; font-weight: 700; color: ${primary}; font-style: italic; letter-spacing: -0.02em;">${numStr}</span>
+          <span data-ornament="" aria-hidden="true" style="color: ${hexToRgba(primary, 0.35)}; font-weight: 300;">/</span>
           <span style="font-family: ${headingFontCss};">${text}</span>
         </h2>`;
       case 'bottom-line':
@@ -445,7 +419,7 @@ function renderHeadingVariant(
         return `<h2${idAttr} style="margin: ${space(26, 14)}; padding: 8px 14px; font-family: ${headingFontCss}; font-size: ${size}; font-weight: 700; color: ${primary}; background: linear-gradient(90deg, ${hexToRgba(primary, 0.14)} 0%, ${hexToRgba(primary, 0.01)} 100%); border-left: 4px solid ${primary}; border-radius: 0 6px 6px 0; line-height: 1.4;">${text}</h2>`;
       case 'bracket-title':
         return `<h2${idAttr} style="margin: ${space(26, 14)}; padding: 0; font-family: ${headingFontCss}; font-size: ${size}; font-weight: 700; color: ${primary}; text-align: center; line-height: 1.4; letter-spacing: 0.04em;">
-          <span style="color: ${hexToRgba(primary, 0.55)}; font-weight: 400; margin-right: 6px;">「</span>${text}<span style="color: ${hexToRgba(primary, 0.55)}; font-weight: 400; margin-left: 6px;">」</span>
+          <span data-ornament="" aria-hidden="true" style="color: ${hexToRgba(primary, 0.55)}; font-weight: 400; margin-right: 6px;">「</span>${text}<span data-ornament="" aria-hidden="true" style="color: ${hexToRgba(primary, 0.55)}; font-weight: 400; margin-left: 6px;">」</span>
         </h2>`;
       default:
         return `<h2${idAttr} style="margin: ${space(24, 12)}; padding: 0; font-family: ${headingFontCss}; font-size: ${size}; font-weight: 700; color: #1F2329; line-height: 1.4;">${text}</h2>`;
@@ -545,7 +519,7 @@ function renderCalloutBlock(
   const ink = quoteInk(styleState, '#333842');
   const titleHtml = customTitleHtml || cfg.label;
   const calloutVariant = styleState.calloutStyle || 'soft-card';
-  const icon = componentStyleValue(styleState, 'calloutIcon') === 'hide' ? '' : `<span>${cfg.icon}</span>`;
+  const icon = componentStyleValue(styleState, 'calloutIcon') === 'hide' ? '' : `<span style="flex-shrink: 0;">${cfg.icon}</span>`;
   const padding = quotePadding(styleState);
   const size = quoteSize(styleState);
 
@@ -592,7 +566,7 @@ function renderWeChatHeaderCard(
 
   return `<section class="article-brand article-brand-header" style="margin: 0 0 22px 0; padding: 10px 14px; background-color: ${hexToRgba(primary, 0.05)}; border-radius: 8px; border: 1px solid ${hexToRgba(primary, 0.14)}; font-family: ${brandFontCss}; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px;">
     <div style="display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-family: ${brandFontCss};">
-      <span style="display: inline-block; padding: 2px 7px; font-size: 11px; font-weight: 600; color: #FFFFFF; background-color: ${primary}; border-radius: 4px; letter-spacing: 0.03em;">${tag}</span>
+      <span data-filled="" style="display: inline-block; padding: 2px 7px; font-size: 11px; font-weight: 600; color: #FFFFFF; background-color: ${primary}; border-radius: 4px; letter-spacing: 0.03em;">${tag}</span>
       <span style="font-size: 12.5px; font-weight: 600; color: #1F2329;">${author}</span>
       <span style="font-size: 12px; color: #576B95;">@${account}</span>
     </div>
@@ -613,12 +587,12 @@ function renderWeChatFooterCard(styleState, brandFontCss) {
 
   if (variant === 'dark-gold') {
     return `<section class="article-brand article-brand-footer" style="margin: 36px 0 12px; padding: 20px 22px; background: linear-gradient(135deg, #18181B 0%, #27272A 100%); border-radius: 10px; color: #F4F4F5; font-family: ${brandFontCss}; box-shadow: 0 8px 20px rgba(0, 0, 0, 0.12);">
-      <div style="display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px;">
+      <div style="display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; margin-bottom: 8px;">
         <strong style="font-size: 15px; color: #FDE68A; letter-spacing: 0.03em; font-family: ${brandFontCss};">${title}</strong>
         <span style="font-size: 11px; padding: 2px 8px; border: 1px solid rgba(253, 230, 138, 0.4); color: #FDE68A; border-radius: 999px;">SPECIAL COLUMN</span>
       </div>
       <p style="margin: 6px 0 14px; font-size: 13px; line-height: 1.65; color: #D4D4D8; font-family: ${brandFontCss};">${desc}</p>
-      <div style="padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 12px; color: #A1A1AA; display: flex; align-items: center; justify-content: space-between; font-family: ${brandFontCss};">
+      <div style="padding-top: 10px; border-top: 1px solid rgba(255, 255, 255, 0.12); font-size: 12px; color: #A1A1AA; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 10px; font-family: ${brandFontCss};">
         <span>✦ ${cta}</span>
         <span style="color: #FDE68A; font-weight: 600;">感谢阅读</span>
       </div>
@@ -636,7 +610,7 @@ function renderWeChatFooterCard(styleState, brandFontCss) {
 
   return `<section class="article-brand article-brand-footer" style="margin: 36px 0 12px; padding: 18px 20px; background-color: ${hexToRgba(primary, 0.04)}; border: 1px solid ${hexToRgba(primary, 0.18)}; border-radius: 10px; font-family: ${brandFontCss};">
     <div style="display: flex; align-items: center; gap: 8px; margin-bottom: 6px;">
-      <span style="display: inline-block; width: 8px; height: 8px; border-radius: 50%; background-color: ${primary};"></span>
+      <span style="display: inline-block; flex-shrink: 0; width: 8px; height: 8px; border-radius: 50%; background-color: ${primary};"></span>
       <strong style="font-size: 14.5px; color: #1F2329; letter-spacing: 0.02em; font-family: ${brandFontCss};">${title}</strong>
     </div>
     <p style="margin: 6px 0 12px; font-size: 13px; line-height: 1.65; color: #52525B; font-family: ${brandFontCss};">${desc}</p>
@@ -733,7 +707,7 @@ export function linkMarkCss(decoration, kind, linkColor, primary, linkColorMode)
 }
 
 export function resolveLinkColor(style) {
-  if (style.linkColorMode === 'theme') return style.primaryColor || '#232629';
+  if (style.linkColorMode === 'theme') return readableOn(style.primaryColor || '#232629');
   if (style.linkColorMode === 'text') return '#2B2F36';
   return '#576B95';
 }
@@ -742,7 +716,7 @@ export function resolveNoteColor(style) {
   const choice = componentStyleValue(style, 'footnoteColor');
   if (choice === 'link') return resolveLinkColor(style);
   if (choice === 'muted') return '#6B7280';
-  return style.primaryColor || '#232629';
+  return readableOn(style.primaryColor || '#232629');
 }
 
 export const noteMarkScale = (style) => ({ standard: 1, small: 0.85, large: 1.2 })[componentStyleValue(style, 'footnoteMarkSize')];
@@ -829,6 +803,10 @@ export function renderWeChatHtml(markdownText, styleState) {
 
   const footnotes = [];
   const toc = [];
+  let authorMarkup = false;
+  let markupName = 'moyun-markup';
+  while ((markdownText || '').includes(markupName)) markupName += 'x';
+  const markupKey = `<!--${markupName}-->`;
   let h2Counter = 0;
   let headingSeq = 0;
 
@@ -1177,7 +1155,7 @@ export function renderWeChatHtml(markdownText, styleState) {
       const codeLeading = diagram && hasBoxDrawing(rawCode)
         ? { '1.65': '1.2', '1.4': '1.1', '1.9': '1.35' }[option('codeLineHeight')]
         : option('codeLineHeight');
-      return `<section class="wechat-code-card"${diagram ? ' data-code-diagram="true"' : ''} style="position: relative; margin: ${paraMarginPx + 4}px 0; background-color: ${codeThemeObj.bg}; ${frame} border: 1px solid ${codeThemeObj.border}; overflow: hidden;">
+      return `<section class="wechat-code-card"${diagram ? ' data-code-diagram="true"' : ''} style="position: relative; margin: ${paraMarginPx + 4}px 0; background-color: ${codeThemeObj.bg}; color: ${codeThemeObj.fg}; ${frame} border: 1px solid ${codeThemeObj.border}; overflow: hidden;">
         ${codeHeader}
         <pre data-ignore-width="" style="margin: 0; padding: ${codePad}; background-color: ${codeThemeObj.bg}; color: ${codeThemeObj.fg}; font-family: ${codeFontCss}; font-size: ${codeFontSize}; line-height: ${codeLeading}; letter-spacing: 0;${ligatures} ${whiteSpaceCss} -webkit-overflow-scrolling: touch;"><code style="display: inline-block; min-width: 100%; box-sizing: border-box; padding: 0 ${codeSide}; font-family: ${codeFontCss}; font-size: ${codeFontSize}; color: ${codeThemeObj.fg}; background: transparent; border: none; ${whiteSpaceCss}">${finalCodeContent}</code></pre>
       </section>`;
@@ -1192,16 +1170,17 @@ export function renderWeChatHtml(markdownText, styleState) {
       const inverse = inlineTone === 'inverse';
       const color = inlineTone ? 'inherit' : option('inlineCodeColor') === 'text' ? ink : primary;
       const tint = inverse ? '#FFFFFF' : primary;
+      const shade = inverse ? '#000000' : primary;
       const tight = option('inlineCodeGap') === 'tight';
       const box = fill === 'plain'
         ? 'padding: 0; background-color: transparent;'
         : fill === 'outline'
           ? `padding: ${tight ? '0 3px' : '1px 5px'}; background-color: transparent; border: 1px solid ${hexToRgba(tint, inverse ? 0.5 : 0.3)}; border-radius: 4px;`
-          : `padding: ${tight ? '1px 4px' : '2px 6px'}; background-color: ${hexToRgba(tint, inverse ? 0.18 : 0.08)}; border-radius: 4px;`;
+          : `padding: ${tight ? '1px 4px' : '2px 6px'}; background-color: ${hexToRgba(shade, inverse ? 0.18 : 0.08)}; border-radius: 4px;`;
       const wrap = option('inlineCodeWrap') === 'anywhere'
         ? 'word-break: break-all;'
         : 'word-break: normal; overflow-wrap: anywhere;';
-      return `<code style="margin: ${tight ? '0' : '0 2px'}; ${box} font-family: ${codeFontCss}; font-size: ${option('inlineCodeSize')}em; color: ${color}; letter-spacing: 0;${ligatures} -webkit-box-decoration-break: clone; box-decoration-break: clone; ${wrap}">${escaped}</code>`;
+      return `<code style="margin: ${tight ? '0' : '0 2px'}; ${box} font-family: ${codeFontCss}; font-size: ${option('inlineCodeSize')}em; color: ${color}; letter-spacing: 0;${ligatures} ${wrap}">${escaped}</code>`;
     },
 
     strong(token) {
@@ -1222,7 +1201,7 @@ export function renderWeChatHtml(markdownText, styleState) {
 
     del(token) {
       const inner = within('del', () => this.parser.parseInline(token.tokens));
-      const color = inlineTone === 'inverse' ? 'inherit' : option('strikeColor') === 'text' ? ink : '#9CA3AF';
+      const color = inlineTone === 'inverse' ? 'inherit' : option('strikeColor') === 'text' ? ink : '#6B7280';
       return `<del style="color: ${color}; text-decoration: line-through;">${inner}</del>`;
     },
 
@@ -1249,7 +1228,7 @@ export function renderWeChatHtml(markdownText, styleState) {
 
       // WeChat Official Account does not support internal #anchor links and strips or renders them as dead blue links
       if (isInternalAnchor) {
-        return `<span style="color: ${inlineTone ? 'inherit' : '#374151'}; font-weight: 500;">${inner}</span>`;
+        return `<span class="article-anchor" style="color: ${inlineTone ? 'inherit' : '#374151'}; font-weight: 500;">${inner}</span>`;
       }
 
       if (styleState.footnoteLinks && isExternal) {
@@ -1308,12 +1287,13 @@ export function renderWeChatHtml(markdownText, styleState) {
       if (item.task) {
         const radius = option('taskMarker') === 'round' ? '50%' : '4px';
         const badge = item.checked
-          ? `<span class="article-task" data-checked="true" style="display: inline-block; width: 16px; height: 16px; line-height: 15px; text-align: center; letter-spacing: 0; border-radius: ${radius}; background-color: ${primary}; color: #FFFFFF; font-size: 11px; font-weight: 700; margin-right: 8px; vertical-align: middle;">✓</span>`
-          : `<span class="article-task" style="display: inline-block; width: 16px; height: 16px; box-sizing: border-box; border-radius: ${radius}; border: 1.5px solid #9CA3AF; background-color: #FFFFFF; margin-right: 8px; vertical-align: middle;"></span>`;
+          ? `<span class="article-task" data-checked="true" data-filled="" style="display: inline-block; width: 16px; height: 16px; line-height: 15px; text-align: center; letter-spacing: 0; border-radius: ${radius}; background-color: ${primary}; color: #FFFFFF; font-size: 11px; font-weight: 700; margin-right: 8px; vertical-align: middle;">✓</span>`
+          : `<span class="article-task" style="display: inline-block; width: 16px; height: 16px; box-sizing: border-box; border-radius: ${radius}; border: 1.5px solid #7C8594; background-color: #FFFFFF; margin-right: 8px; vertical-align: middle;"></span>`;
 
         // Only the text belongs in the inline wrapper. Lists inside it could not be flattened.
         const unwrapped = itemContent.replace(/^\s*<p[^>]*>([\s\S]*?)<\/p>/i, '$1');
-        const blockStart = unwrapped.search(/<(?:ul|ol|p|section|blockquote|figure|hr)\b/i);
+        let blockStart = unwrapped.search(/<(?:ul|ol|p|section|blockquote|figure|hr)\b/i);
+        if (blockStart >= markupKey.length && unwrapped.endsWith(markupKey, blockStart)) blockStart -= markupKey.length;
         const lead = blockStart === -1 ? unwrapped : unwrapped.slice(0, blockStart);
         const blocks = blockStart === -1 ? '' : unwrapped.slice(blockStart);
         const done = item.checked ? option('taskDone') : 'plain';
@@ -1412,7 +1392,7 @@ export function renderWeChatHtml(markdownText, styleState) {
           : 'border: 1px solid #E5E7EB; border-radius: 6px;';
 
       return `<section class="article-table" style="margin: ${paraMarginPx + 4}px 0; overflow-x: auto; -webkit-overflow-scrolling: touch; padding-bottom: 4px;">
-        <table style="width: 100%; table-layout: ${fixedLayout ? 'fixed' : 'auto'}; border-collapse: collapse; font-family: ${tableFontCss}; ${outerBorder}">
+        <table style="width: 100%; table-layout: ${fixedLayout ? 'fixed' : 'auto'}; border-collapse: collapse; overflow-wrap: break-word; font-family: ${tableFontCss}; ${outerBorder}">
           <thead><tr>${headerCells}</tr></thead>
           <tbody>${bodyRows}</tbody>
         </table>
@@ -1464,7 +1444,13 @@ export function renderWeChatHtml(markdownText, styleState) {
         details: `margin: ${paraMarginPx}px 0; padding: 10px 14px; border: 1px solid #E5E7EB; border-radius: 8px; color: #2B2F36;`,
         summary: `font-weight: 600; color: ${primary};`,
       };
-      return token.text.replace(/<(kbd|mark|details|summary)>/gi, (tag, name) => `<${name} style="${styles[name.toLowerCase()]}">`);
+      // Markup the author wrote keeps its own colours.
+      const marked = token.text.replace(/<!--[\s\S]*?-->|<svg\b[\s\S]*?<\/svg>|<\/?[a-zA-Z](?:[^>"']|"[^"]*"|'[^']*')*>/gi, (tag) => {
+        if (tag.startsWith('<!--') || /^<svg\b[\s\S]*<\/svg>$/i.test(tag) || /^<\/?(?:kbd|mark|details|summary)>$/i.test(tag)) return tag;
+        authorMarkup = true;
+        return `${markupKey}${tag}`;
+      });
+      return marked.replace(/<(kbd|mark|details|summary)>/gi, (tag, name) => `<${name} style="${styles[name.toLowerCase()]}">`);
     },
 
   };
@@ -1497,7 +1483,17 @@ export function renderWeChatHtml(markdownText, styleState) {
     </figure>`;
   }
 
-  markedInstance.use({ renderer });
+  markedInstance.use({
+    renderer,
+    tokenizer: {
+      // A bare address ends where Chinese punctuation begins.
+      url(source) {
+        if (!/^(?:https?:\/\/|ftp:\/\/|www\.)/i.test(source)) return false;
+        const head = /^[^\s<，。；、！？）》」』】”’（《「『【“‘：…]*/.exec(source)[0];
+        return cjkPunctuation.test(source[head.length] || '') ? Tokenizer.prototype.url.call(this, head) || undefined : false;
+      },
+    },
+  });
   const htmlBody = markedInstance.parse(normalizedMarkdown);
 
   // Unreferenced notes stay visible so no written text disappears.
@@ -1551,8 +1547,9 @@ export function renderWeChatHtml(markdownText, styleState) {
   )) : html);
   // Code that opens a line lines up with the text edge.
   const body = htmlBody.replace(/(<(?:p|li|td|th)\b[^>]*><code style="margin: )0 2px;/g, '$10 2px 0 0;');
-  const openTag = plainMono(`<section id="wechat-article-root" data-tool="WeChat Markdown Studio" style="font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; letter-spacing: ${letterSpacing}; color: ${ink}; word-wrap: break-word;">`);
-  const content = plainMono(`${headerCardHtml}${body}${notesHtml}${footnotesHtml}${footerCardHtml}`);
+  const openTag = plainMono(`<section id="wechat-article-root" data-tool="WeChat Markdown Studio" style="font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; letter-spacing: ${letterSpacing}; color: ${ink}; overflow-wrap: anywhere;">`);
+  const readable = ensureReadableText(`${headerCardHtml}${body}${notesHtml}${footnotesHtml}${footerCardHtml}`, ink, authorMarkup ? markupKey : '');
+  const content = plainMono(authorMarkup ? readable.replaceAll(markupKey, '') : readable);
 
   return {
     html: `${openTag}${content}</section>`,

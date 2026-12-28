@@ -5,6 +5,7 @@
  */
 
 import { componentStyleValue, resolveComponentFontCss } from './themes.js';
+import { readableBehind } from './articleContrast.js';
 import { formatNoteNumber, isExternalLink, noteMarkScale, renderLinkReferences, resolveNoteColor } from './wechatRenderer.js';
 
 const LINE_NUMBER = '[data-code-line-number]';
@@ -209,7 +210,7 @@ export function appendExternalLinkReferences(article, style = {}) {
       references.set(url, { number: references.size + 1, title, url });
     }
     const marker = article.ownerDocument.createElement('sup');
-    const accent = style.primaryColor && !link.closest('[data-filled]') ? ` color: ${resolveNoteColor(style)};` : '';
+    const accent = style.primaryColor && !link.closest('[data-filled]') ? ` color: ${readableBehind(resolveNoteColor(style), link.parentElement)};` : '';
     marker.style.cssText = `font-size: ${Number((0.75 * noteMarkScale(style)).toFixed(2))}em; line-height: 1; font-weight: 600; margin-left: 2px; white-space: nowrap;${accent}`;
     marker.textContent = formatNoteNumber(references.get(url).number, mark);
     link.after(marker);
