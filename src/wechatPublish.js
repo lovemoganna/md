@@ -4,7 +4,8 @@
  * code. Kept free of app state so they can run in tests.
  */
 
-import { isExternalLink, renderLinkReferences } from './wechatRenderer.js';
+import { componentStyleValue } from './themes.js';
+import { formatNoteNumber, isExternalLink, renderLinkReferences } from './wechatRenderer.js';
 
 const LINE_NUMBER = '[data-code-line-number]';
 const ASCII_TABLE = '[data-code-ascii-table]';
@@ -195,7 +196,9 @@ export function countPrivateImages(article) {
  * Number external links and list their full addresses at the end, because most
  * accounts cannot publish links that open outside WeChat.
  */
-export function appendExternalLinkReferences(article) {
+export function appendExternalLinkReferences(article, style = {}) {
+  const mark = componentStyleValue(style, 'footnoteMark');
+  const listStyle = componentStyleValue(style, 'footnoteList');
   const references = new Map();
   for (const link of article.querySelectorAll('a[href]')) {
     const url = link.getAttribute('href');
@@ -207,10 +210,10 @@ export function appendExternalLinkReferences(article) {
     }
     const marker = article.ownerDocument.createElement('sup');
     marker.style.cssText = 'font-size: 0.75em; line-height: 1; font-weight: 600; margin-left: 2px;';
-    marker.textContent = `[${references.get(url).number}]`;
+    marker.textContent = formatNoteNumber(references.get(url).number, mark);
     link.after(marker);
   }
-  if (references.size) article.insertAdjacentHTML('beforeend', renderLinkReferences([...references.values()]));
+  if (references.size) article.insertAdjacentHTML('beforeend', renderLinkReferences([...references.values()], { listStyle, mark }));
 }
 
 /** Browsers can open links that WeChat cannot, so a web page gets them back. */

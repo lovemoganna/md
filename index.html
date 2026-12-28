@@ -319,6 +319,7 @@
               <button type="button" class="component-nav-button" data-component="table" aria-controls="component-table" aria-pressed="false">表格</button>
               <button type="button" class="component-nav-button" data-component="code" aria-controls="component-code" aria-pressed="false">代码</button>
               <button type="button" class="component-nav-button" data-component="math" aria-controls="component-math" aria-pressed="false">公式</button>
+              <button type="button" class="component-nav-button" data-component="emphasis" aria-controls="component-emphasis" aria-pressed="false">强调</button>
               <button type="button" class="component-nav-button" data-component="link" aria-controls="component-link" aria-pressed="false">链接与脚注</button>
               <button type="button" class="component-nav-button" data-component="divider" aria-controls="component-divider" aria-pressed="false">分割线</button>
               </div>
@@ -345,6 +346,7 @@
               <label class="component-field"><span>无序列表标记</span><span class="select-wrap"><select data-component-option="unorderedMarker"></select></span></label>
               <label class="component-field"><span>有序列表编号</span><span class="select-wrap"><select data-component-option="orderedMarker"></select></span></label>
               <label class="component-field"><span>列表项间距</span><span class="select-wrap"><select data-component-option="listDensity"></select></span></label>
+              <label class="component-field"><span>任务框</span><span class="select-wrap"><select data-component-option="taskMarker"></select></span></label>
             </section>
             <section class="component-settings" id="component-quote" data-component-panel="quote" aria-labelledby="component-title-quote" hidden>
               <h3 id="component-title-quote">引用与提示卡</h3>
@@ -374,6 +376,7 @@
               <label class="component-field"><span>代码字体</span><span class="select-wrap"><select data-comp-font-select="code"></select></span></label>
               <label class="component-field"><span>代码块换行</span><span class="select-wrap"><select data-component-option="codeWordWrap"></select></span></label>
               <label class="component-field"><span>代码块字号</span><span class="select-wrap"><select data-component-option="codeTextSize"></select></span></label>
+              <label class="component-field"><span>行内代码底色</span><span class="select-wrap"><select data-component-option="inlineCodeFill"></select></span></label>
               <div class="toggle-chips-grid"><button type="button" id="toggle-mac-code" class="chip-toggle active">窗口装饰</button><button type="button" id="toggle-line-numbers" class="chip-toggle">代码行号</button></div>
             </section>
             <section class="component-settings" id="component-math" data-component-panel="math" aria-labelledby="component-title-math" hidden>
@@ -382,11 +385,20 @@
               <label class="component-field"><span>块级公式大小</span><span class="select-wrap"><select data-component-option="mathScale"></select></span></label>
               <label class="component-field"><span>块级公式底框</span><span class="select-wrap"><select data-component-option="mathFrame"></select></span></label>
             </section>
+            <section class="component-settings" id="component-emphasis" data-component-panel="emphasis" aria-labelledby="component-title-emphasis" hidden>
+              <h3 id="component-title-emphasis">强调</h3>
+              <label class="component-field"><span>加粗颜色</span><span class="select-wrap"><select data-component-option="strongColor"></select></span></label>
+              <label class="component-field"><span>斜体</span><span class="select-wrap"><select data-component-option="emphasisStyle"></select></span></label>
+              <label class="component-field"><span>高亮</span><span class="select-wrap"><select data-component-option="highlightStyle"></select></span></label>
+              <label class="component-field"><span>删除线</span><span class="select-wrap"><select data-component-option="strikeColor"></select></span></label>
+            </section>
             <section class="component-settings" id="component-link" data-component-panel="link" aria-labelledby="component-title-link" hidden>
               <h3 id="component-title-link">链接与脚注</h3>
               <fieldset class="component-field"><legend>链接色</legend><div id="ctrl-link-color" class="seg-grid cols-3"></div></fieldset>
               <label class="component-field"><span>链接标记</span><span class="select-wrap"><select data-component-option="linkDecoration"></select></span></label>
               <div class="toggle-chips-grid"><button type="button" id="toggle-footnotes" class="chip-toggle">外链转为脚注</button></div>
+              <label class="component-field"><span>脚注编号</span><span class="select-wrap"><select data-component-option="footnoteMark"></select></span></label>
+              <label class="component-field"><span>参考链接列表</span><span class="select-wrap"><select data-component-option="footnoteList"></select></span></label>
             </section>
             <section class="component-settings" id="component-divider" data-component-panel="divider" aria-labelledby="component-title-divider" hidden>
               <h3 id="component-title-divider">分割线</h3>

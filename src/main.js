@@ -762,7 +762,8 @@ function syncStylePanelUI() {
   dom.componentOptions.forEach((select) => {
     const key = select.dataset.componentOption;
     select.value = componentStyleValue(s, key);
-    select.disabled = key === 'captionAlign' && s.showImageCaption === false;
+    select.disabled = (key === 'captionAlign' && s.showImageCaption === false)
+      || (key === 'footnoteList' && !s.footnoteLinks);
   });
   dom.toggleJustify.classList.toggle('active', !!s.justifyText);
   dom.toggleIndent.classList.toggle('active', !!s.firstLineIndent);
@@ -1098,7 +1099,7 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
   });
 
   prepareCodeCards(clone);
-  appendExternalLinkReferences(clone);
+  appendExternalLinkReferences(clone, state.style);
   clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
 
   // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
@@ -2237,9 +2238,10 @@ function componentTargets() {
     quote: 'blockquote, .article-callout',
     image: '.article-image, .article-inline-image',
     table: '.article-table',
-    code: '.wechat-code-card',
+    code: '.wechat-code-card, p code, li code, td code, th code, blockquote code',
     math: '.article-math',
-    link: 'a, .article-footnotes',
+    emphasis: 'strong, em, del, .article-highlight',
+    link: 'a, [data-link-note], .article-footnotes, .article-note-ref, .article-notes',
     divider: '.article-divider',
   };
   return dom.previewContent.querySelectorAll(selectors[state.activeComponent]);
@@ -2285,6 +2287,7 @@ function componentChanges() {
     table: ['tableStyle', 'componentFonts.table'],
     code: ['codeTheme', 'macCodeBlock', 'codeLineNumbers', 'componentFonts.code', 'componentFonts.customCodeStack'],
     math: [],
+    emphasis: [],
     link: ['linkColorMode', 'footnoteLinks'],
     divider: ['hrStyle'],
   };

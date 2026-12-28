@@ -791,6 +791,14 @@ export const COMPONENT_STYLE_OPTIONS = {
   mathScale: { '15': '标准 15 px', '13': '紧凑 13 px', '18': '放大 18 px' },
   mathFrame: { subtle: '浅底细框', plain: '无底框' },
   linkDecoration: { standard: '主题默认', underline: '文字下划线', none: '仅链接色' },
+  footnoteMark: { bracket: '[1]', paren: '(1)', plain: '1' },
+  footnoteList: { card: '灰底网址', plain: '网址单独成行' },
+  strongColor: { theme: '主题色', text: '正文色' },
+  emphasisStyle: { italic: '斜体', plain: '正体' },
+  highlightStyle: { bar: '底线色带', fill: '整段底色', line: '下划线' },
+  strikeColor: { muted: '灰色', text: '正文色' },
+  inlineCodeFill: { tint: '浅底', plain: '无底色' },
+  taskMarker: { square: '方框', round: '圆框' },
   dividerWidth: { auto: '样式默认', '100': '占满版心', '65': '版心的 65%', '35': '版心的 35%' },
 };
 
@@ -811,6 +819,14 @@ export const COMPONENT_STYLE_DEFAULTS = {
   mathScale: '15',
   mathFrame: 'subtle',
   linkDecoration: 'standard',
+  footnoteMark: 'bracket',
+  footnoteList: 'card',
+  strongColor: 'theme',
+  emphasisStyle: 'italic',
+  highlightStyle: 'bar',
+  strikeColor: 'muted',
+  inlineCodeFill: 'tint',
+  taskMarker: 'square',
   dividerWidth: 'auto',
 };
 

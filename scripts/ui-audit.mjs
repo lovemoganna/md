@@ -53,7 +53,7 @@ const STATES = {
   'library-many': `${MANY_DRAFTS} ${click('btn-toggle-sidebar')}`,
   'style-basic': `${styleTab('basic')} ${click('btn-explore-themes')}`,
   'style-compare': `${styleTab('basic')} document.querySelector('[data-theme-id="minimal"]').click(); ${click('btn-compare-style')}`,
-  ...Object.fromEntries(['heading', 'list', 'quote', 'image', 'table', 'code', 'math', 'link', 'divider']
+  ...Object.fromEntries(['heading', 'list', 'quote', 'image', 'table', 'code', 'math', 'emphasis', 'link', 'divider']
     .map((name) => [`component-${name}`, component(name)])),
   'component-specimen': `${component('quote')} ${click('btn-component-specimen')}`,
   'style-brand': `${styleTab('brand')} ${click('toggle-header-card')} ${click('toggle-footer-card')}`,

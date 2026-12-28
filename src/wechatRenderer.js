@@ -591,10 +591,31 @@ export function isExternalLink(href) {
  * Full addresses for links that readers may not be able to open inside WeChat.
  * Each address sits alone in its block so a long press can select all of it.
  */
-export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit' } = {}) {
+export function formatNoteNumber(number, mark = 'bracket', prefix = '') {
+  const body = `${prefix}${number}`;
+  if (mark === 'paren') return `(${body})`;
+  if (mark === 'plain') return body;
+  return `[${body}]`;
+}
+
+/** The body mark of a link, a footnoted link, or a written address. */
+export function linkMarkCss(decoration, kind, linkColor, primary, linkColorMode) {
+  if (decoration === 'underline') return 'text-decoration: underline; text-underline-offset: 0.15em;';
+  if (decoration === 'none') return 'text-decoration: none;';
+  if (kind === 'bare') return '';
+  if (kind === 'note') return `border-bottom: 1px dashed ${hexToRgba(linkColor, 0.6)};`;
+  return linkColorMode === 'text'
+    ? `border-bottom: 1px solid ${primary};`
+    : `text-decoration: none; border-bottom: 1px solid ${hexToRgba(linkColor, 0.45)};`;
+}
+
+export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit', listStyle = 'card', mark = 'bracket' } = {}) {
+  const address = listStyle === 'plain'
+    ? `margin: 0; font-size: 14px; line-height: 1.6; letter-spacing: 0; color: #333842; text-align: left; word-break: break-all; -webkit-user-select: all; user-select: all; font-family: ${fontCss};`
+    : `margin: 0; padding: 8px 10px; background-color: #F6F7F9; border-radius: 4px; font-size: 14px; line-height: 1.6; letter-spacing: 0; color: #333842; text-align: left; word-break: break-all; -webkit-user-select: all; user-select: all; font-family: ${fontCss};`;
   const items = references.map(({ number, title, url }) => {
     const label = title && title !== url ? ` ${escapeHtml(title)}` : '';
-    return `<p style="margin: 12px 0 4px; font-size: 14px; line-height: 1.6; color: #374151; text-align: left; font-family: ${fontCss};"><span style="color: ${accent}; font-weight: 600;">[${number}]</span>${label}</p><p style="margin: 0; padding: 8px 10px; background-color: #F6F7F9; border-radius: 4px; font-size: 14px; line-height: 1.6; letter-spacing: 0; color: #333842; text-align: left; word-break: break-all; -webkit-user-select: all; user-select: all; font-family: ${fontCss};">${escapeHtml(url)}</p>`;
+    return `<p style="margin: 12px 0 4px; font-size: 14px; line-height: 1.6; color: #374151; text-align: left; font-family: ${fontCss};"><span style="color: ${accent}; font-weight: 600;">${formatNoteNumber(number, mark)}</span>${label}</p><p style="${address}">${escapeHtml(url)}</p>`;
   }).join('');
   return `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: 15px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">参考链接</p><p style="margin: 2px 0 0; font-size: 13px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">长按网址复制，再到浏览器打开。</p>${items}</section>`;
 }
@@ -784,7 +805,7 @@ export function renderWeChatHtml(markdownText, styleState) {
         renderer(token) {
           if (!notes.has(token.id)) return escapeHtml(token.raw);
           if (!noteNumbers.has(token.id)) noteNumbers.set(token.id, noteNumbers.size + 1);
-          return `<sup class="article-note-ref" style="font-size: 0.75em; line-height: 1; font-weight: 600; color: ${primary}; margin: 0 1px; white-space: nowrap;">[注${noteNumbers.get(token.id)}]</sup>`;
+          return `<sup class="article-note-ref" style="font-size: 0.75em; line-height: 1; font-weight: 600; color: ${primary}; margin: 0 1px; white-space: nowrap;">${formatNoteNumber(noteNumbers.get(token.id), option('footnoteMark'), '注')}</sup>`;
         },
       },
       {
@@ -796,7 +817,13 @@ export function renderWeChatHtml(markdownText, styleState) {
           if (match) return { type: 'articleHighlight', raw: match[0], tokens: this.lexer.inlineTokens(match[1]) };
         },
         renderer(token) {
-          return `<span class="article-highlight" style="background: linear-gradient(180deg, transparent 55%, ${hexToRgba(primary, 0.24)} 55%); padding: 0 3px; font-weight: 600; color: #18181B; border-radius: 2px;">${this.parser.parseInline(token.tokens)}</span>`;
+          const highlight = option('highlightStyle');
+          const highlightCss = highlight === 'fill'
+            ? `background-color: ${hexToRgba(primary, 0.16)}; padding: 0 3px; font-weight: 600; color: #18181B; border-radius: 2px;`
+            : highlight === 'line'
+              ? `font-weight: 600; color: #18181B; border-bottom: 2px solid ${hexToRgba(primary, 0.55)};`
+              : `background: linear-gradient(180deg, transparent 55%, ${hexToRgba(primary, 0.24)} 55%); padding: 0 3px; font-weight: 600; color: #18181B; border-radius: 2px;`;
+          return `<span class="article-highlight" style="${highlightCss}">${this.parser.parseInline(token.tokens)}</span>`;
         },
       },
       {
@@ -994,22 +1021,26 @@ export function renderWeChatHtml(markdownText, styleState) {
         .replace(/&/g, '&amp;')
         .replace(/</g, '&lt;')
         .replace(/>/g, '&gt;');
-      return `<code style="margin: 0 2px; padding: 2px 6px; font-family: ${codeFontCss}; font-size: 0.9em; color: ${primary}; background-color: ${hexToRgba(primary, 0.08)}; border-radius: 4px; word-break: break-all;">${escaped}</code>`;
+      const plain = option('inlineCodeFill') === 'plain';
+      return `<code style="margin: 0 2px; padding: ${plain ? '0' : '2px 6px'}; font-family: ${codeFontCss}; font-size: 0.9em; color: ${primary}; background-color: ${plain ? 'transparent' : hexToRgba(primary, 0.08)};${plain ? '' : ' border-radius: 4px;'} word-break: break-all;">${escaped}</code>`;
     },
 
     strong(token) {
       const inner = this.parser.parseInline(token.tokens);
-      return `<strong style="font-weight: 700; color: ${primary};">${inner}</strong>`;
+      const color = option('strongColor') === 'text' ? '#2B2F36' : primary;
+      return `<strong style="font-weight: 700; color: ${color};">${inner}</strong>`;
     },
 
     em(token) {
       const inner = this.parser.parseInline(token.tokens);
-      return `<em style="font-style: italic; color: #374151;">${inner}</em>`;
+      const italic = option('emphasisStyle') === 'plain' ? 'font-style: normal; font-weight: 600;' : 'font-style: italic;';
+      return `<em style="${italic} color: #374151;">${inner}</em>`;
     },
 
     del(token) {
       const inner = this.parser.parseInline(token.tokens);
-      return `<del style="color: #9CA3AF; text-decoration: line-through;">${inner}</del>`;
+      const color = option('strikeColor') === 'text' ? '#2B2F36' : '#9CA3AF';
+      return `<del style="color: ${color}; text-decoration: line-through;">${inner}</del>`;
     },
 
     link(token) {
@@ -1028,23 +1059,16 @@ export function renderWeChatHtml(markdownText, styleState) {
         // An address written out in the text can already be copied there.
         const label = tokensToText(token.tokens).trim();
         if ([href, target, href.replace(/^https?:\/\//i, '')].includes(label)) {
-          return `<span data-link-note="" style="color: ${linkColor}; overflow-wrap: anywhere;">${inner}</span>`;
+          const mark = linkMarkCss(option('linkDecoration'), 'bare', linkColor, primary, styleState.linkColorMode);
+          return `<span data-link-note="" style="color: ${linkColor};${mark ? ` ${mark}` : ''} overflow-wrap: anywhere;">${inner}</span>`;
         }
         const existingIndex = footnotes.findIndex((footnote) => footnote.url === href);
         if (existingIndex === -1) footnotes.push({ title: tokensToText(token.tokens), url: href });
         const idx = existingIndex === -1 ? footnotes.length : existingIndex + 1;
-        return `<span data-link-note="${idx}" style="color: ${linkColor}; border-bottom: 1px dashed ${hexToRgba(linkColor, 0.6)};">${inner}<sup style="font-size: 11px; color: ${primary}; font-weight: 600; margin-left: 2px;">[${idx}]</sup></span>`;
+        return `<span data-link-note="${idx}" style="color: ${linkColor}; ${linkMarkCss(option('linkDecoration'), 'note', linkColor, primary, styleState.linkColorMode)}">${inner}<sup style="font-size: 11px; color: ${primary}; font-weight: 600; margin-left: 2px;">${formatNoteNumber(idx, option('footnoteMark'))}</sup></span>`;
       }
 
-      const decoration = option('linkDecoration');
-      const underline = decoration === 'underline'
-        ? 'text-decoration: underline; text-underline-offset: 0.15em;'
-        : decoration === 'none'
-          ? 'text-decoration: none;'
-          : styleState.linkColorMode === 'text'
-            ? `border-bottom: 1px solid ${primary};`
-            : `text-decoration: none; border-bottom: 1px solid ${hexToRgba(linkColor, 0.45)};`;
-      return `<a href="${escapeHtml(href)}" style="color: ${linkColor}; ${underline} overflow-wrap: anywhere;">${inner}</a>`;
+      return `<a href="${escapeHtml(href)}" style="color: ${linkColor}; ${linkMarkCss(option('linkDecoration'), 'anchor', linkColor, primary, styleState.linkColorMode)} overflow-wrap: anywhere;">${inner}</a>`;
     },
 
     list(token) {
@@ -1065,9 +1089,10 @@ export function renderWeChatHtml(markdownText, styleState) {
       const itemContent = this.parser.parse(item.tokens);
 
       if (item.task) {
+        const radius = option('taskMarker') === 'round' ? '50%' : '4px';
         const badge = item.checked
-          ? `<span style="display: inline-block; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: 4px; background-color: ${primary}; color: #FFFFFF; font-size: 11px; font-weight: 700; margin-right: 8px; vertical-align: middle;">✓</span>`
-          : `<span style="display: inline-block; width: 16px; height: 16px; border-radius: 4px; border: 1.5px solid #9CA3AF; background-color: #FFFFFF; margin-right: 8px; vertical-align: middle;"></span>`;
+          ? `<span style="display: inline-block; width: 16px; height: 16px; line-height: 15px; text-align: center; border-radius: ${radius}; background-color: ${primary}; color: #FFFFFF; font-size: 11px; font-weight: 700; margin-right: 8px; vertical-align: middle;">✓</span>`
+          : `<span style="display: inline-block; width: 16px; height: 16px; border-radius: ${radius}; border: 1.5px solid #9CA3AF; background-color: #FFFFFF; margin-right: 8px; vertical-align: middle;"></span>`;
 
         // Only the text belongs in the inline wrapper. Lists inside it could not be flattened.
         const unwrapped = itemContent.replace(/^\s*<p[^>]*>([\s\S]*?)<\/p>/i, '$1');
@@ -1232,7 +1257,7 @@ export function renderWeChatHtml(markdownText, styleState) {
       if (!noteNumbers.has(id)) noteNumbers.set(id, noteNumbers.size + 1);
     }
     const items = [...noteNumbers].map(([id, number]) =>
-      `<p style="margin: 6px 0; font-size: 14px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${primary}; font-weight: 600;">[注${number}]</span> ${markedInstance.parseInline(notes.get(id))}</p>`
+      `<p style="margin: 6px 0; font-size: 14px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${primary}; font-weight: 600;">${formatNoteNumber(number, option('footnoteMark'), '注')}</span> ${markedInstance.parseInline(notes.get(id))}</p>`
     ).join('');
     notesHtml = `<section class="article-notes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: 15px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">注释</p>${items}</section>`;
   }
@@ -1264,7 +1289,7 @@ export function renderWeChatHtml(markdownText, styleState) {
   if (styleState.footnoteLinks && footnotes.length > 0) {
     footnotesHtml = renderLinkReferences(
       footnotes.map(({ title, url }, index) => ({ number: index + 1, title, url })),
-      { accent: primary, fontCss: captionFontCss }
+      { accent: primary, fontCss: captionFontCss, listStyle: option('footnoteList'), mark: option('footnoteMark') }
     );
   }
 
