@@ -4,8 +4,8 @@
  * code. Kept free of app state so they can run in tests.
  */
 
-import { componentStyleValue } from './themes.js';
-import { formatNoteNumber, isExternalLink, renderLinkReferences } from './wechatRenderer.js';
+import { componentStyleValue, resolveComponentFontCss } from './themes.js';
+import { formatNoteNumber, isExternalLink, renderLinkReferences, resolveNoteColor } from './wechatRenderer.js';
 
 const LINE_NUMBER = '[data-code-line-number]';
 const ASCII_TABLE = '[data-code-ascii-table]';
@@ -116,7 +116,7 @@ export function prepareCodeCards(article) {
     pre.setAttribute('data-ignore-width', '');
     setUserSelect(pre, 'text');
 
-    if (code.querySelector(ASCII_TABLE)) {
+    if (code.querySelector(ASCII_TABLE) || card.hasAttribute('data-code-diagram')) {
       // Text drawings are for reading, so alignment wins over exact copies.
       for (const node of textNodesIn(code)) {
         if (node.parentElement.closest(ASCII_TABLE)) continue;
@@ -213,7 +213,14 @@ export function appendExternalLinkReferences(article, style = {}) {
     marker.textContent = formatNoteNumber(references.get(url).number, mark);
     link.after(marker);
   }
-  if (references.size) article.insertAdjacentHTML('beforeend', renderLinkReferences([...references.values()], { listStyle, mark }));
+  if (!references.size) return null;
+  const themed = style.primaryColor
+    ? { accent: resolveNoteColor(style), fontCss: resolveComponentFontCss('caption', style) }
+    : {};
+  article.insertAdjacentHTML('beforeend', renderLinkReferences([...references.values()], {
+    ...themed, listStyle, mark, size: componentStyleValue(style, 'footnoteSize'),
+  }));
+  return article.lastElementChild;
 }
 
 /** Browsers can open links that WeChat cannot, so a web page gets them back. */

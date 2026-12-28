@@ -18,6 +18,8 @@ export const COMPONENT_SPECIMENS = {
 墨色深处，也需要留一点空白。`,
   list: `- 观察墨色的浓淡层次。
 - 记录叶片的朝向与疏密。
+  - 叶尖朝上的一组。
+  - 叶尖下垂的一组。
 - 留意笔画之间的空白。
 
 1. 先定主枝。
@@ -42,7 +44,7 @@ export const COMPONENT_SPECIMENS = {
     '段落中可以使用 `lineHeight` 标出参数名。',
     '\u0060\u0060\u0060js',
     'const proof = { width: 420, fontSize: 16, lineHeight: 1.9 };',
-    'console.log(proof.width, proof.lineHeight);',
+    'console.log(proof.width >= 420, proof.lineHeight);',
     '\u0060\u0060\u0060',
   ].join('\n'),
   math: String.raw`设正文行高为 $h$，字号为 $s$，行高系数为 $k$。
@@ -55,7 +57,7 @@ $$\frac{1}{n}\sum_{i=1}^{n}x_i$$`,
   emphasis: `正文用**加粗**标出重点，用*斜体*表示书名或语气，用~~删除线~~划掉旧说法，用==高亮==留下阅读痕迹。`,
   link: `正文可以链接到[大都会艺术博物馆的馆藏页面](https://www.metmuseum.org/art/collection/search/51568)。
 
-开启脚注后，正文保留编号，网址列在文末。作者也可以写下注释[^馆藏]。
+开启脚注后，正文保留编号，网址列在文末。关闭时，复制到公众号仍会附上参考链接。作者也可以写下注释[^馆藏]。
 
 [^馆藏]: 馆藏页可以在浏览器里打开。`,
   divider: `第一节到这里结束。

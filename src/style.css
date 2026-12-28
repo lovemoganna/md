@@ -539,6 +539,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 }
 .component-field legend { padding: 0 0 var(--space-4); }
 .component-field-pair { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: var(--space-8); }
+.component-field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-8); }
 .toggle-chips-grid { display: flex; flex-wrap: wrap; gap: var(--space-6); }
 .local-font { color: var(--text-secondary); }
 .local-font summary { min-height: var(--control-height); line-height: var(--control-height); cursor: pointer; }

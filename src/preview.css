@@ -156,12 +156,25 @@
 .wechat-dark-sim .wechat-code-card tr td code { background-color: transparent !important; color: inherit !important; }
 .wechat-dark-sim .article-image { background-color: #242826 !important; border-color: #4a5750 !important; }
 .wechat-dark-sim .article-math[data-math-frame="plain"] { background: transparent !important; }
+.wechat-dark-sim #wechat-article-root :is(ul, ol, em, details, .article-inline-math) { color: #d4d4d8 !important; }
+.wechat-dark-sim #wechat-article-root del { color: #8b8f98 !important; }
+.wechat-dark-sim #wechat-article-root [data-link-note] { color: #add6bd !important; }
+.wechat-dark-sim #wechat-article-root :is(a, [data-link-note], .article-highlight) :is(strong, em, del, code) { color: inherit !important; }
+.wechat-dark-sim #wechat-article-root :is(h1, h2, h3, h4, th) :is(strong, em, del, code) { color: inherit !important; }
+.wechat-dark-sim #wechat-article-root :is(h1, h2, h3, h4) > span:not([data-filled]) { color: #f4f4f5 !important; }
+.wechat-dark-sim #wechat-article-root .article-table th { background-color: #2a2f2c !important; }
+.wechat-dark-sim #wechat-article-root .article-task:not([data-checked]) { background-color: transparent !important; }
+.wechat-dark-sim #wechat-article-root :is(kbd, mark) { color: #e0ebce !important; background-color: #354940 !important; border-color: #4a5750 !important; }
+.wechat-dark-sim #wechat-article-root details { border-color: #4a5750 !important; }
+.wechat-dark-sim #wechat-article-root summary { color: #add6bd !important; }
+.wechat-dark-sim #wechat-article-root :is(blockquote, .article-callout) :is(ul, ol) { color: #d4d4d8 !important; }
 
 /* A static poster lays out wide content without browser scrollbars. */
 .poster-export-mount { position: fixed; top: 0; left: -10000px; pointer-events: none; }
 .poster-export-mount :is(.article-table, .article-math, .wechat-code-card pre, pre > code) { overflow: hidden !important; }
 .poster-export-mount .wechat-code-card :is(pre, pre > code) {
   white-space: pre-wrap !important;
+  word-break: normal !important;
   overflow-wrap: anywhere !important;
 }
 .poster-export-mount .wechat-code-card > section span { white-space: nowrap; }

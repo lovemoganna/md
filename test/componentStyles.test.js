@@ -1,9 +1,11 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { DEFAULT_STYLE_STATE } from '../src/themes.js';
+import { readFileSync } from 'node:fs';
+import { COMPONENT_STYLE_DEFAULTS, COMPONENT_STYLE_OPTIONS, DEFAULT_STYLE_STATE } from '../src/themes.js';
 import { mergeStyle } from '../src/styleState.js';
-import { formatNoteNumber, renderWeChatHtml } from '../src/wechatRenderer.js';
-import { appendExternalLinkReferences } from '../src/wechatPublish.js';
+import { formatNoteNumber, loadCodeHighlighter, renderWeChatHtml } from '../src/wechatRenderer.js';
+import { appendExternalLinkReferences, prepareCodeCards } from '../src/wechatPublish.js';
+import { isTextDiagram, resolveCodeLanguage } from '../src/codeLanguage.js';
 import { parseHTML } from 'linkedom';
 
 const render = (markdown, style = {}) => renderWeChatHtml(markdown, { ...DEFAULT_STYLE_STATE, ...style }).html;
@@ -29,7 +31,7 @@ test('default component styles keep the previous article marks', () => {
   assert.match(html, /<em style="font-style: italic; color: #374151;">斜<\/em>/);
   assert.match(html, /<del style="color: #9CA3AF; text-decoration: line-through;">删<\/del>/);
   assert.match(html, /background: linear-gradient\(180deg, transparent 55%, rgba\(40, 88, 73, 0\.24\) 55%\)/);
-  assert.match(html, /padding: 2px 6px; font-family:[^"]*background-color: rgba\(40, 88, 73, 0\.08\); border-radius: 4px;/);
+  assert.match(html, /padding: 2px 6px; background-color: rgba\(40, 88, 73, 0\.08\); border-radius: 4px;/);
   assert.match(html, /border-radius: 4px; border: 1\.5px solid #9CA3AF/);
   assert.match(html, />\[注1\]<\/sup>/);
   assert.match(html, /background-color: #F6F7F9; border-radius: 4px;/);
@@ -72,4 +74,93 @@ test('unknown component values fall back, and copy uses the chosen footnote mark
   appendExternalLinkReferences(root, { footnoteMark: 'paren', footnoteList: 'plain' });
   assert.equal(root.querySelector('sup').textContent, '(1)');
   assert.doesNotMatch(root.querySelector('.article-footnotes').innerHTML, /background-color: #F6F7F9/);
+});
+
+const article = (markdown, style) => parseHTML(`<!doctype html><html><body>${render(markdown, style)}</body></html>`).document.querySelector('#wechat-article-root');
+const fence = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
+
+test('every component option has one control and changes the article', () => {
+  const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+  const controls = [...page.matchAll(/data-component-option="(\w+)"/g)].map((match) => match[1]);
+  assert.deepEqual([...controls].sort(), Object.keys(COMPONENT_STYLE_OPTIONS).sort());
+  assert.deepEqual(Object.keys(COMPONENT_STYLE_DEFAULTS).sort(), Object.keys(COMPONENT_STYLE_OPTIONS).sort());
+
+  const everything = [
+    '# 题\n\n## 标题', '- 一\n  - 二', '1. 甲\n2. 乙', '- [x] 完成', '> 引用', '> [!NOTE]\n> 提示',
+    '![图](https://example.org/a.png)', '| a | b |\n| --- | ---: |\n| 1 | 2 |', fence('js', 'const a = 1;'), fence('text', '说明'),
+    '行内 `code` 与 $x$ 和 **粗** *斜* ~~删~~ ==亮==', '$$\nx^2\n$$', '[链接](https://example.org)[^n]', '---', '[^n]: 注',
+  ].join('\n\n');
+  const base = render(everything, { footnoteLinks: true });
+  for (const [key, choices] of Object.entries(COMPONENT_STYLE_OPTIONS)) {
+    assert.ok(Object.hasOwn(choices, COMPONENT_STYLE_DEFAULTS[key]), key);
+    for (const value of Object.keys(choices)) {
+      if (value === COMPONENT_STYLE_DEFAULTS[key]) continue;
+      const html = render(everything, { footnoteLinks: true, [key]: value });
+      assert.ok(html !== base, `${key}=${value}`);
+      assert.doesNotMatch(html, /undefined|NaN/, `${key}=${value}`);
+    }
+  }
+});
+
+test('code fences use the right grammar or stay plain', async () => {
+  await loadCodeHighlighter();
+  const known = (name) => ['sql', 'python', 'javascript', 'bash', 'json', 'xml', 'yaml', 'css'].includes(name);
+  assert.equal(resolveCodeLanguage('duckdb', 'SELECT COUNT(*) FROM t', known), 'sql');
+  assert.equal(resolveCodeLanguage('', 'SELECT a FROM t', known), 'sql');
+  assert.equal(resolveCodeLanguage('', 'def run():\n    return 1', known), 'python');
+  assert.equal(resolveCodeLanguage('', '随便写一段说明', known), '');
+  assert.equal(resolveCodeLanguage('markdown', 'SELECT a FROM t', known), '');
+  assert.equal(resolveCodeLanguage('constructor', 'hello', known), '');
+  assert.ok(isTextDiagram('数据源\n  |\n  v\n清洗'));
+  const root = article(fence('duckdb', 'SELECT COUNT(*) FROM orders'));
+  assert.ok(root.querySelectorAll('pre code span').length > 1);
+  assert.doesNotMatch(root.querySelector('pre').innerHTML, /italic/);
+  assert.match(root.querySelector('pre').getAttribute('style'), /font-variant-ligatures: none/);
+});
+
+test('text drawings keep fixed columns after copying', () => {
+  const root = article(fence('', '数据源\n  |\n  v\n清洗'));
+  const card = root.querySelector('[data-code-diagram]');
+  assert.match(card.innerHTML, /width: 6ch/);
+  prepareCodeCards(root);
+  assert.equal(root.querySelector('pre code span').textContent, '数据源');
+  assert.equal(root.querySelectorAll('pre br').length, 3);
+});
+
+test('line numbers stay outside multiline comments', async () => {
+  await loadCodeHighlighter();
+  const root = article(fence('js', '/* one\ntwo */\nlet a;'), { codeLineNumbers: true });
+  const numbers = [...root.querySelectorAll('[data-code-line-number]')];
+  assert.equal(numbers.length, 3);
+  assert.ok(numbers.every((number) => number.parentElement.nodeName === 'CODE'));
+});
+
+test('nested marks take the colour of their container', () => {
+  const pill = { headingStyles: { ...DEFAULT_STYLE_STATE.headingStyles, h2: 'pill-badge' } };
+  const heading = article('## **粗** `码` [链](https://example.org)', pill).querySelector('h2');
+  for (const node of heading.querySelectorAll('strong, code, [data-link-note], sup')) {
+    assert.match(node.getAttribute('style'), /color: inherit/);
+  }
+  assert.match(article('[**粗**](https://example.org)').querySelector('strong').getAttribute('style'), /color: inherit/);
+  const header = article('| **粗** |\n| --- |\n| 1 |', { tableStyle: 'bold-header' }).querySelector('th strong');
+  assert.match(header.getAttribute('style'), /color: inherit/);
+  assert.doesNotMatch(article('[![图](https://example.org/a.png)](https://example.org)').querySelector('[data-link-note]').getAttribute('style'), /border-bottom/);
+});
+
+test('lists inside quotes follow the quote and nested markers step', () => {
+  const quote = article('> - 一\n> - 二').querySelector('blockquote ul');
+  assert.match(quote.getAttribute('style'), /margin: 6px 0;.*color: #525866/);
+  const lists = [...article('- 一\n  - 二\n    - 三').querySelectorAll('ul')].map((list) => list.getAttribute('style').match(/list-style-type: (\w+)/)[1]);
+  assert.deepEqual(lists, ['disc', 'circle', 'square']);
+});
+
+test('heading colour reaches the heading text in every style', () => {
+  for (const variant of ['index-editorial', 'bracket-title', 'bottom-highlight', 'left-bar-dotted']) {
+    const root = article('## 标题', { headingColor: 'text', headingStyles: { ...DEFAULT_STYLE_STATE.headingStyles, h2: variant } });
+    const heading = root.querySelector('h2');
+    const owner = [...heading.querySelectorAll('span')].find((span) => span.textContent === '标题' && /color:/.test(span.getAttribute('style'))) || heading;
+    assert.match(owner.getAttribute('style'), /color: #1F2329/, variant);
+    if (variant === 'index-editorial') assert.match(heading.querySelector('span').getAttribute('style'), /color: #285849/);
+    if (variant === 'bracket-title') assert.match(heading.querySelector('span').getAttribute('style'), /rgba\(40, 88, 73, 0\.55\)/);
+  }
 });

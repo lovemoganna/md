@@ -762,8 +762,7 @@ function syncStylePanelUI() {
   dom.componentOptions.forEach((select) => {
     const key = select.dataset.componentOption;
     select.value = componentStyleValue(s, key);
-    select.disabled = (key === 'captionAlign' && s.showImageCaption === false)
-      || (key === 'footnoteList' && !s.footnoteLinks);
+    select.disabled = (key === 'captionAlign' || key === 'captionSize') && s.showImageCaption === false;
   });
   dom.toggleJustify.classList.toggle('active', !!s.justifyText);
   dom.toggleIndent.classList.toggle('active', !!s.firstLineIndent);
@@ -953,10 +952,10 @@ function showDeliveryToast(message) {
   else showToast(message);
 }
 
-function applyArticleScale(percent) {
+function applyArticleScale(percent, root = dom.previewContent) {
   if (percent === 100) return;
   const ratio = percent / 100;
-  dom.previewContent.querySelectorAll('[style]').forEach((node) => {
+  [root, ...root.querySelectorAll('[style]')].filter((node) => node.hasAttribute('style')).forEach((node) => {
     if (!node.style || node.closest('[data-wechat-strip]')) return;
     for (const property of Array.from(node.style)) {
       if (!articleMetric.test(property)) continue;
@@ -1098,8 +1097,12 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
     }
   });
 
+  // Readers may not be able to expand a folded block.
+  clone.querySelectorAll('details').forEach((block) => block.setAttribute('open', ''));
+
   prepareCodeCards(clone);
-  appendExternalLinkReferences(clone, state.style);
+  const references = appendExternalLinkReferences(clone, state.style);
+  if (references) applyArticleScale(normalizedArticleScale(state.style.articleScale), references);
   clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
 
   // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
@@ -1226,6 +1229,7 @@ async function exportLongImagePoster() {
     const poster = dom.canvasCard.cloneNode(true);
     const backgroundColor = state.simDark ? '#191919' : '#FFFFFF';
     poster.querySelectorAll('[data-wechat-strip="true"]').forEach((element) => element.remove());
+    poster.querySelectorAll('details').forEach((block) => block.setAttribute('open', ''));
     mount.style.width = `${dom.canvasCard.offsetWidth}px`;
     mount.appendChild(poster);
     document.body.appendChild(mount);
@@ -1246,6 +1250,32 @@ async function exportLongImagePoster() {
           cell.style.overflowWrap = 'anywhere';
         });
       }
+    });
+    // Slightly wide code shrinks to keep its lines; drawings always keep theirs.
+    poster.querySelectorAll('.wechat-code-card pre').forEach((pre) => {
+      const code = pre.querySelector('code');
+      if (!code || pre.style.whiteSpace === 'pre-wrap') return;
+      const drawing = pre.parentElement.hasAttribute('data-code-diagram') || code.querySelector('[data-code-ascii-table]');
+      const nodes = [pre, code];
+      nodes.forEach((node) => node.style.setProperty('white-space', 'pre', 'important'));
+      const available = pre.clientWidth;
+      const needed = code.scrollWidth;
+      if (needed <= available) {
+        nodes.forEach((node) => node.style.removeProperty('white-space'));
+        return;
+      }
+      const padding = 32;
+      const ratio = (available - padding) / (needed - padding);
+      const size = parseFloat(getComputedStyle(code).fontSize);
+      const floor = drawing ? 0.4 : 0.8;
+      if (drawing || ratio >= floor) {
+        const fitted = Math.floor(size * Math.max(ratio, floor) * 0.98 * 10) / 10;
+        [pre, ...pre.querySelectorAll('[style*="font-size"]')].forEach((node) => {
+          const own = parseFloat(node.style.fontSize);
+          if (own && node.style.fontSize.endsWith('px')) node.style.fontSize = `${(own * fitted / size).toFixed(1)}px`;
+        });
+      }
+      if (!drawing && ratio < floor) nodes.forEach((node) => node.style.removeProperty('white-space'));
     });
     const png = await domToBlob(poster, {
       scale: 2,
@@ -2238,9 +2268,9 @@ function componentTargets() {
     quote: 'blockquote, .article-callout',
     image: '.article-image, .article-inline-image',
     table: '.article-table',
-    code: '.wechat-code-card, p code, li code, td code, th code, blockquote code',
-    math: '.article-math',
-    emphasis: 'strong, em, del, .article-highlight',
+    code: '.wechat-code-card, code:not(pre > code)',
+    math: '.article-math, .article-inline-math',
+    emphasis: ':is(strong, em, del, .article-highlight):not(.article-brand *)',
     link: 'a, [data-link-note], .article-footnotes, .article-note-ref, .article-notes',
     divider: '.article-divider',
   };
