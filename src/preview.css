@@ -179,6 +179,16 @@
 .wechat-dark-sim #wechat-article-root summary { color: #add6bd !important; }
 .wechat-dark-sim #wechat-article-root :is(blockquote, .article-callout) :is(ul, ol) { color: #d4d4d8 !important; }
 
+.article-page-break { display: none; }
+.article-image-missing { display: inline-block; padding: 8px 10px; color: #9F1239; background: #FFF1F2; border: 1px solid #FECDD3; border-radius: 6px; }
+.page-preview { display: flex; flex-direction: column; align-items: center; gap: 12px; }
+.page-preview-bar { display: flex; align-items: center; gap: 8px; }
+.page-preview-stage { display: flex; flex-direction: column; align-items: center; gap: 16px; }
+.article-page-frame { overflow: hidden; }
+.page-preview-stage .article-page { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08); }
+.page-config-body { display: grid; gap: 10px; padding: 16px 20px 20px; }
+.page-config-body label { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
+
 /* A static poster lays out wide content without browser scrollbars. */
 .poster-export-mount { position: fixed; top: 0; left: -10000px; pointer-events: none; }
 .poster-export-mount :is(.article-table, .article-math, .wechat-code-card pre, pre > code) { overflow: hidden !important; }

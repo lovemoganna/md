@@ -38,12 +38,17 @@ import { preparePosterFonts } from './posterFonts.js';
 import { createDocStore, editTime, mergeDrafts } from './docStore.js';
 import { sanitizeArticle, scopeCustomCss } from './articleSafety.js';
 import { decodeText } from './textDecoding.js';
+import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
+import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset } from './localImages.js';
+import { pageFilename, renderPageImage } from './pageExport.js';
+import { zipStore } from './zipStore.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
 const STORAGE_KEY_ACTIVE_DOC = 'wechat_md_studio_active_doc_v2';
 const STORAGE_KEY_DOCS = 'wechat_md_studio_docs_v2';
 const STORAGE_KEY_LINK_NOTES = 'wechat_md_studio_link_notes_v1';
 const STORAGE_KEY_USER_PRESETS = 'wechat_md_studio_user_presets_v2';
+const STORAGE_KEY_PAGE = 'wechat_md_studio_page_v1';
 
 const docStore = createDocStore(localStorageOrNull(), STORAGE_KEY_DOCS);
 const articleMetric = /^(?:font-size|line-height|letter-spacing|text-indent|text-underline-offset|(?:row-|column-)?gap|(?:margin|padding|border)(?:-|$))/;
@@ -934,6 +939,7 @@ async function finishArticle() {
     failedLoaders.clear();
     renderPreview();
   }
+  await refreshPages();
   if (!assetsLoading) return true;
 
   const draftId = state.activeDocId;
@@ -1061,6 +1067,7 @@ function renderPreview() {
   if (result.frontMatterHidden && !state.frontMatterHidden) showToast('文首的 YAML 信息不会出现在文章里');
   state.frontMatterHidden = result.frontMatterHidden;
   applyArticleScale(style.articleScale);
+  schedulePagePreview();
   state.hasAuthorStyles = result.hasAuthorStyles;
   scheduleContrastCheck();
   syncProofInfo(style);
@@ -1091,6 +1098,7 @@ function renderPreview() {
   titleLabel.title = activeTitle;
   persistState();
   renderDocList();
+  schedulePagePreview();
   renderTocList(state.lastToc);
   lastRenderCost = performance.now() - started;
 }
@@ -1176,6 +1184,7 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
   if (references) applyArticleScale(normalizedArticleScale(state.style.articleScale), references);
   clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
   clone.querySelectorAll('[data-code-fill]').forEach((code) => code.removeAttribute('data-code-fill'));
+  clone.querySelectorAll('[data-page-break]').forEach((mark) => mark.remove());
 
   // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
   //    so WeChat UEditor never swallows top/bottom section margins or backgrounds on paste
@@ -1495,10 +1504,11 @@ function bindEvents() {
     if (event.dataTransfer?.types.includes('Files')) event.preventDefault();
   });
   dom.editorInput.addEventListener('drop', (event) => {
-    const file = event.dataTransfer?.files[0];
-    if (!file) return;
+    const files = [...(event.dataTransfer?.files || [])];
+    if (!files.length) return;
     event.preventDefault();
-    importDraft(file);
+    if (files.some((file) => file.type.startsWith('image/'))) importImages(files);
+    else importDraft(files[0]);
   });
 
   // Synchronized scroll between editor and preview
@@ -2616,6 +2626,239 @@ function watchForBuildUpdate() {
   window.setInterval(check, 30000);
 }
 
+const PAGE_CONFIG_KEY = STORAGE_KEY_PAGE;
+let pageConfig = normalizePageConfig(readPageConfig());
+let pageMode = false;
+let pageIndex = 0;
+let pageNodes = [];
+let pageTimer = 0;
+let pageJob = 0;
+
+function readPageConfig() {
+  try {
+    return JSON.parse(localStorage.getItem(PAGE_CONFIG_KEY) || 'null') || DEFAULT_PAGE_CONFIG;
+  } catch {
+    return DEFAULT_PAGE_CONFIG;
+  }
+}
+
+function savePageConfig() {
+  localStorage.setItem(PAGE_CONFIG_KEY, JSON.stringify(pageConfig));
+}
+
+function schedulePagePreview() {
+  clearTimeout(pageTimer);
+  pageTimer = setTimeout(() => { refreshPages().catch((error) => console.error(error)); }, 40);
+}
+
+async function refreshPages() {
+  const job = ++pageJob;
+  const article = dom.previewContent.querySelector('#wechat-article-root');
+  if (!article) return;
+  const missing = await resolveLocalImages(article);
+  await waitForImages(article);
+  if (job !== pageJob) return;
+  if (missing.length) showToast(`有 ${missing.length} 张本地图片找不到，已在原文位置标明`);
+  const card = document.getElementById('wechat-canvas-card');
+  const preview = document.getElementById('page-preview');
+  card.hidden = pageMode;
+  preview.hidden = !pageMode;
+  if (!pageMode) return;
+  pageConfig = normalizePageConfig({ ...pageConfig, background: state.simDark ? '#191919' : '#FFFFFF' });
+  const result = paginateArticle(article, pageConfig);
+  pageNodes = result.pages;
+  pageIndex = Math.min(pageIndex, pageNodes.length - 1);
+  const stage = document.getElementById('page-preview-stage');
+  const room = Math.max(240, document.getElementById('preview-scroll-container').clientWidth - 48);
+  const scale = Math.min(1, room / pageConfig.width);
+  stage.replaceChildren(...pageNodes.map((page) => {
+    const frame = document.createElement('div');
+    frame.className = 'article-page-frame';
+    frame.style.width = `${pageConfig.width * scale}px`;
+    frame.style.height = `${pageConfig.height * scale}px`;
+    const copy = page.cloneNode(true);
+    copy.style.transform = `scale(${scale})`;
+    copy.style.transformOrigin = 'top left';
+    frame.append(copy);
+    return frame;
+  }));
+  document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
+  const note = document.getElementById('page-preview-note');
+  const many = pageConfig.preset === 'linkedin' && pageNodes.length > 20;
+  note.hidden = !many;
+  note.textContent = many ? `共 ${pageNodes.length} 页。普通 LinkedIn 多图帖最多 20 张，导出不会截断。` : '';
+  stage.children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+  stage.querySelectorAll('.article-page').forEach((page, index) => { page.dataset.previewIndex = String(index); });
+}
+
+function insertAtCursor(text) {
+  const area = dom.editorInput;
+  const start = area.selectionStart;
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(start, area.selectionEnd);
+  if (!document.execCommand('insertText', false, text)) {
+    area.setRangeText(text, start, area.selectionEnd, 'end');
+    state.markdown = area.value;
+    renderPreview();
+  }
+}
+
+async function importImages(files) {
+  const images = [...files].filter((file) => file.type.startsWith('image/'));
+  if (!images.length) return false;
+  const lines = [];
+  for (const file of images) {
+    try {
+      const saved = await storeImage(file);
+      const alt = saved.name.replace(/\.[^.]+$/, '');
+      lines.push(`![${alt}](${saved.path})`);
+    } catch (error) {
+      showToast(`${file.name || '图片'}：${error.message || '无法读取'}`);
+    }
+  }
+  if (lines.length) insertAtCursor(`${lines.join('\n\n')}\n`);
+  return true;
+}
+
+function togglePageBreak() {
+  const area = dom.editorInput;
+  const value = area.value;
+  const lineStart = value.lastIndexOf('\n', area.selectionStart - 1) + 1;
+  const lineEnd = value.indexOf('\n', area.selectionStart);
+  const line = value.slice(lineStart, lineEnd === -1 ? value.length : lineEnd);
+  if (/^\s*<!--\s*pagebreak\s*-->\s*$/.test(line)) {
+    const end = lineEnd === -1 ? value.length : lineEnd + 1;
+    area.setSelectionRange(lineStart, end);
+    if (!document.execCommand('insertText', false, '')) {
+      area.setRangeText('', lineStart, end, 'start');
+      state.markdown = area.value;
+      renderPreview();
+    }
+    return;
+  }
+  insertAtCursor('\n<!-- pagebreak -->\n');
+}
+
+function fillPageConfigForm() {
+  document.getElementById('page-preset').value = pageConfig.preset;
+  document.getElementById('page-width').value = pageConfig.width;
+  document.getElementById('page-height').value = pageConfig.height;
+  document.getElementById('page-resolution').value = pageConfig.resolution;
+  document.getElementById('page-margin').value = pageConfig.margin;
+  document.getElementById('page-numbers').checked = pageConfig.pageNumbers;
+  document.getElementById('page-format').value = pageConfig.format;
+  document.getElementById('page-quality').value = pageConfig.quality;
+}
+
+function readPageConfigForm() {
+  pageConfig = normalizePageConfig({
+    ...pageConfig,
+    preset: document.getElementById('page-preset').value,
+    width: document.getElementById('page-width').value,
+    height: document.getElementById('page-height').value,
+    resolution: document.getElementById('page-resolution').value,
+    margin: document.getElementById('page-margin').value,
+    pageNumbers: document.getElementById('page-numbers').checked,
+    format: document.getElementById('page-format').value,
+    quality: document.getElementById('page-quality').value,
+    background: state.simDark ? '#191919' : '#FFFFFF',
+  });
+  savePageConfig();
+  schedulePagePreview();
+}
+
+async function readyPages() {
+  if (!(await finishArticle())) return null;
+  if (!pageMode) {
+    pageMode = true;
+    document.getElementById('btn-preview-pages').classList.add('active');
+    document.getElementById('btn-preview-flow').classList.remove('active');
+  }
+  await refreshPages();
+  return pageNodes;
+}
+
+async function exportPages(mode) {
+  const pages = await readyPages();
+  if (!pages?.length) return;
+  showToast('正在导出页面…');
+  const chosen = mode === 'current' ? [pages[pageIndex]] : pages;
+  const files = [];
+  const notes = [];
+  for (let i = 0; i < chosen.length; i++) {
+    const index = mode === 'current' ? pageIndex + 1 : i + 1;
+    const rendered = await renderPageImage(chosen[i], pageConfig);
+    if (rendered.adjusted) notes.push(`第 ${index} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
+    if (rendered.overLimit) notes.push(`第 ${index} 页仍超过 5 MB，请改用标准清晰度或 PNG 以外的更低分辨率`);
+    files.push({ name: pageFilename(index, pageConfig.format), data: rendered.blob });
+  }
+  if (mode === 'zip') downloadBlob(await zipStore(files), 'article-pages.zip', 'application/zip');
+  else files.forEach((file) => downloadBlob(file.data, file.name, file.data.type));
+  const pixels = pagePixels(pageConfig);
+  showToast(notes[0] || `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`);
+}
+
+async function exportMarkdownBundle() {
+  const paths = [...new Set(referencedAssets(state.markdown))];
+  const files = [{ name: 'article.md', data: new Blob([state.markdown], { type: 'text/markdown' }) }];
+  for (const path of paths) {
+    const record = await readAsset(path);
+    if (!record) {
+      showToast(`缺少图片 ${path}`);
+      continue;
+    }
+    files.push({ name: path.replace(/^\.\//, ''), data: record.blob });
+  }
+  downloadBlob(await zipStore(files), documentFilename('zip', ' · 图文'), 'application/zip');
+}
+
+function bindPublishing() {
+  document.getElementById('btn-preview-flow').addEventListener('click', () => {
+    pageMode = false;
+    document.getElementById('btn-preview-flow').classList.add('active');
+    document.getElementById('btn-preview-pages').classList.remove('active');
+    schedulePagePreview();
+  });
+  document.getElementById('btn-preview-pages').addEventListener('click', () => {
+    pageMode = true;
+    document.getElementById('btn-preview-pages').classList.add('active');
+    document.getElementById('btn-preview-flow').classList.remove('active');
+    schedulePagePreview();
+  });
+  document.getElementById('btn-page-prev').addEventListener('click', () => {
+    pageIndex = Math.max(0, pageIndex - 1);
+    document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
+    document.getElementById('page-preview-stage').children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+  });
+  document.getElementById('btn-page-next').addEventListener('click', () => {
+    pageIndex = Math.min(pageNodes.length - 1, pageIndex + 1);
+    document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
+    document.getElementById('page-preview-stage').children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+  });
+  document.getElementById('btn-page-config').addEventListener('click', () => {
+    fillPageConfigForm();
+    document.getElementById('page-config-modal').showModal();
+  });
+  document.getElementById('btn-close-page-config').addEventListener('click', () => document.getElementById('page-config-modal').close());
+  document.getElementById('page-config-modal').addEventListener('change', readPageConfigForm);
+  document.getElementById('btn-insert-image').addEventListener('click', () => document.getElementById('file-image-input').click());
+  document.getElementById('file-image-input').addEventListener('change', (event) => {
+    importImages(event.target.files);
+    event.target.value = '';
+  });
+  document.getElementById('btn-page-break').addEventListener('click', togglePageBreak);
+  dom.editorInput.addEventListener('paste', (event) => {
+    const files = [...(event.clipboardData?.files || [])];
+    if (!files.some((file) => file.type.startsWith('image/'))) return;
+    event.preventDefault();
+    importImages(files);
+  });
+  document.getElementById('modal-btn-export-page').addEventListener('click', () => exportPages('current'));
+  document.getElementById('modal-btn-export-pages').addEventListener('click', () => exportPages('all'));
+  document.getElementById('modal-btn-export-pages-zip').addEventListener('click', () => exportPages('zip'));
+  document.getElementById('modal-btn-export-assets').addEventListener('click', exportMarkdownBundle);
+}
+
 function init() {
   window.addEventListener('storage', adoptOtherTabChanges);
   window.addEventListener('pagehide', flushRender);
@@ -2631,6 +2874,7 @@ function init() {
   new ResizeObserver(() => updatePreviewZoom()).observe(dom.previewScroll);
   renderPreview();
   bindEvents();
+  bindPublishing();
   watchForBuildUpdate();
   if (loadedDocs.recovered) showToast('文稿库数据已损坏，原始内容已保留为一篇文稿');
 }

@@ -1463,6 +1463,8 @@ export function renderWeChatHtml(markdownText, styleState) {
 
     html(token) {
       if (/^\s*<a\s+id=["']org[a-z0-9]+["']\s*><\/a>\s*$/i.test(token.text)) return '';
+      // A manual page break is hidden in the article and only used when paging.
+      if (/^\s*<!--\s*pagebreak\s*-->\s*$/i.test(token.text)) return '<div class="article-page-break" data-page-break="" hidden></div>';
       // Common bare tags get the same look as their Markdown counterparts.
       const styles = {
         kbd: `display: inline-block; margin: 0 2px; padding: 0 5px; font-family: ${codeFontCss}; font-size: 0.85em; line-height: 1.5; letter-spacing: 0; color: #2B2F36; background-color: #F6F7F9; border: 1px solid #D1D5DB; border-bottom-width: 2px; border-radius: 4px;`,

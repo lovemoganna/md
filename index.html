@@ -114,7 +114,10 @@
             <button type="button" data-md="task" class="md-tool-btn" title="插入核验任务清单">清单</button>
             <button type="button" data-md="table" class="md-tool-btn" title="插入表格">表格</button>
             <button type="button" data-md="hr" class="md-tool-btn" title="分割线">分割线</button>
+              <button type="button" id="btn-insert-image" class="md-tool-btn" title="插入本地图片">图片</button>
+              <button type="button" id="btn-page-break" class="md-tool-btn" title="在光标处插入或删除分页标记">分页</button>
               <button type="button" id="btn-pangu-format" class="md-tool-btn" title="调整中英文与数字之间的空格">中英空格</button>
+            <input type="file" id="file-image-input" accept="image/jpeg,image/png,image/webp" multiple hidden />
             </div>
           </details>
         </div>
@@ -135,6 +138,10 @@
         <div class="pane-head preview-head">
           <div class="preview-identity"><h2 class="pane-title">文章预览</h2><span id="preview-dimensions"></span></div>
           <div class="preview-controls">
+        <div class="device-width-switcher" role="group" aria-label="预览方式">
+          <button type="button" id="btn-preview-flow" class="device-btn active" aria-pressed="true">连续</button>
+          <button type="button" id="btn-preview-pages" class="device-btn" aria-pressed="false">分页</button>
+        </div>
         <div class="device-width-switcher" role="group" aria-label="预览画布宽度">
           <button type="button" data-width="mobile" class="device-btn active" title="最大 420 px">手机</button>
           <button type="button" data-width="plus" class="device-btn" title="最大 540 px">宽屏</button>
@@ -160,6 +167,16 @@
         </div>
         <div id="preview-scroll-container" class="preview-scroll-container" tabindex="0" role="region" aria-label="排版画布">
           <div id="preview-zoom-stage" class="preview-zoom-stage">
+            <div id="page-preview" class="page-preview" hidden>
+              <div class="page-preview-bar">
+                <button type="button" id="btn-page-prev" class="device-btn">上一页</button>
+                <span id="page-preview-status">1 / 1</span>
+                <button type="button" id="btn-page-next" class="device-btn">下一页</button>
+                <button type="button" id="btn-page-config" class="device-btn">页面设置</button>
+              </div>
+              <p id="page-preview-note" class="theme-subtitle-hint" hidden></p>
+              <div id="page-preview-stage" class="page-preview-stage"></div>
+            </div>
             <div id="wechat-canvas-card" class="wechat-canvas-card">
               <!-- Optional Simulated WeChat Official Account Phone Top Chrome -->
               <div id="wechat-sim-header" class="wechat-sim-header hidden">
@@ -633,6 +650,22 @@
         </div>
         <div class="delivery-files">
           <h3>下载文件</h3>
+          <button type="button" id="modal-btn-export-page" class="delivery-file">
+            <span class="delivery-file-label"><strong>当前页图片</strong><span id="delivery-page-meta">按页面设置导出</span></span>
+            <span class="delivery-format" id="delivery-page-format">JPEG</span>
+          </button>
+          <button type="button" id="modal-btn-export-pages" class="delivery-file">
+            <span class="delivery-file-label"><strong>全部页面</strong><span>每页一张，按页码命名</span></span>
+            <span class="delivery-format">多张</span>
+          </button>
+          <button type="button" id="modal-btn-export-pages-zip" class="delivery-file">
+            <span class="delivery-file-label"><strong>全部页面打包</strong><span>全部页面放进一个压缩包</span></span>
+            <span class="delivery-format">ZIP</span>
+          </button>
+          <button type="button" id="modal-btn-export-assets" class="delivery-file">
+            <span class="delivery-file-label"><strong>Markdown 和图片</strong><span>原稿与本文用到的本地图片</span></span>
+            <span class="delivery-format">ZIP</span>
+          </button>
           <button type="button" id="modal-btn-export-poster" class="delivery-file">
             <span class="delivery-file-label"><strong>预览长图</strong><span id="delivery-poster-meta">保留当前预览外观</span></span>
             <span class="delivery-format">PNG</span>
@@ -650,6 +683,40 @@
             <span class="delivery-format">JSON</span>
           </button>
         </div>
+      </div>
+    </dialog>
+
+    <dialog id="page-config-modal" aria-labelledby="page-config-title">
+      <div class="modal-head">
+        <h2 id="page-config-title">页面设置</h2>
+        <button type="button" id="btn-close-page-config" class="panel-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+      </div>
+      <div class="modal-body page-config-body">
+        <label>尺寸
+          <select id="page-preset">
+            <option value="linkedin">LinkedIn 4:5</option>
+            <option value="square">1:1</option>
+            <option value="wide">16:9</option>
+            <option value="custom">自定义</option>
+          </select>
+        </label>
+        <label>宽度 <input id="page-width" type="number" min="320" max="4096" /></label>
+        <label>高度 <input id="page-height" type="number" min="320" max="4096" /></label>
+        <label>清晰度
+          <select id="page-resolution">
+            <option value="standard">标准</option>
+            <option value="hd">高清</option>
+          </select>
+        </label>
+        <label>页边距 <input id="page-margin" type="number" min="24" max="240" /></label>
+        <label><input id="page-numbers" type="checkbox" /> 显示页码</label>
+        <label>格式
+          <select id="page-format">
+            <option value="jpeg">JPEG</option>
+            <option value="png">PNG</option>
+          </select>
+        </label>
+        <label>JPEG 质量 <input id="page-quality" type="number" min="0.5" max="1" step="0.01" /></label>
       </div>
     </dialog>
 
