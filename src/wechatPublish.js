@@ -5,7 +5,7 @@
  */
 
 import { componentStyleValue, resolveComponentFontCss } from './themes.js';
-import { formatNoteNumber, isExternalLink, renderLinkReferences, resolveNoteColor } from './wechatRenderer.js';
+import { formatNoteNumber, isExternalLink, noteMarkScale, renderLinkReferences, resolveNoteColor } from './wechatRenderer.js';
 
 const LINE_NUMBER = '[data-code-line-number]';
 const ASCII_TABLE = '[data-code-ascii-table]';
@@ -209,7 +209,8 @@ export function appendExternalLinkReferences(article, style = {}) {
       references.set(url, { number: references.size + 1, title, url });
     }
     const marker = article.ownerDocument.createElement('sup');
-    marker.style.cssText = 'font-size: 0.75em; line-height: 1; font-weight: 600; margin-left: 2px;';
+    const accent = style.primaryColor && !link.closest('[data-filled]') ? ` color: ${resolveNoteColor(style)};` : '';
+    marker.style.cssText = `font-size: ${Number((0.75 * noteMarkScale(style)).toFixed(2))}em; line-height: 1; font-weight: 600; margin-left: 2px; white-space: nowrap;${accent}`;
     marker.textContent = formatNoteNumber(references.get(url).number, mark);
     link.after(marker);
   }
@@ -219,6 +220,7 @@ export function appendExternalLinkReferences(article, style = {}) {
     : {};
   article.insertAdjacentHTML('beforeend', renderLinkReferences([...references.values()], {
     ...themed, listStyle, mark, size: componentStyleValue(style, 'footnoteSize'),
+    hint: componentStyleValue(style, 'footnoteHint') === 'show',
   }));
   return article.lastElementChild;
 }

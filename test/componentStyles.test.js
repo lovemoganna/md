@@ -3,7 +3,7 @@ import test from 'node:test';
 import { readFileSync } from 'node:fs';
 import { COMPONENT_STYLE_DEFAULTS, COMPONENT_STYLE_OPTIONS, DEFAULT_STYLE_STATE } from '../src/themes.js';
 import { mergeStyle } from '../src/styleState.js';
-import { formatNoteNumber, loadCodeHighlighter, renderWeChatHtml } from '../src/wechatRenderer.js';
+import { formatNoteNumber, loadCodeHighlighter, readableOn, renderWeChatHtml, stripLeadingOrgToc, trimCjkSpaces } from '../src/wechatRenderer.js';
 import { appendExternalLinkReferences, prepareCodeCards } from '../src/wechatPublish.js';
 import { isTextDiagram, resolveCodeLanguage } from '../src/codeLanguage.js';
 import { parseHTML } from 'linkedom';
@@ -79,7 +79,8 @@ test('unknown component values fall back, and copy uses the chosen footnote mark
 const article = (markdown, style) => parseHTML(`<!doctype html><html><body>${render(markdown, style)}</body></html>`).document.querySelector('#wechat-article-root');
 const fence = (lang, code) => `\`\`\`${lang}\n${code}\n\`\`\``;
 
-test('every component option has one control and changes the article', () => {
+test('every component option has one control and changes the article', async () => {
+  await loadCodeHighlighter();
   const page = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
   const controls = [...page.matchAll(/data-component-option="(\w+)"/g)].map((match) => match[1]);
   assert.deepEqual([...controls].sort(), Object.keys(COMPONENT_STYLE_OPTIONS).sort());
@@ -87,7 +88,7 @@ test('every component option has one control and changes the article', () => {
 
   const everything = [
     '# 题\n\n## 标题', '- 一\n  - 二', '1. 甲\n2. 乙', '- [x] 完成', '> 引用', '> [!NOTE]\n> 提示',
-    '![图](https://example.org/a.png)', '| a | b |\n| --- | ---: |\n| 1 | 2 |', fence('js', 'const a = 1;'), fence('text', '说明'),
+    '![图](https://example.org/a.png)', '| a | b |\n| --- | ---: |\n| 1 | 2 |', fence('js', '// note\n// 注释\nconst a = 1;'), fence('text', '说明'), fence('', '+------+\n| 中文 |\n+------+'), '中文 空格',
     '行内 `code` 与 $x$ 和 **粗** *斜* ~~删~~ ==亮==', '$$\nx^2\n$$', '[链接](https://example.org)[^n]', '---', '[^n]: 注',
   ].join('\n\n');
   const base = render(everything, { footnoteLinks: true });
@@ -119,12 +120,18 @@ test('code fences use the right grammar or stay plain', async () => {
 });
 
 test('text drawings keep fixed columns after copying', () => {
-  const root = article(fence('', '数据源\n  |\n  v\n清洗'));
+  const root = article(fence('', '数据源\n  |\n  v\n清洗'), { diagramLayout: 'grid' });
   const card = root.querySelector('[data-code-diagram]');
   assert.match(card.innerHTML, /width: 6ch/);
   prepareCodeCards(root);
   assert.equal(root.querySelector('pre code span').textContent, '数据源');
   assert.equal(root.querySelectorAll('pre br').length, 3);
+
+  // A border drawn a little short of the corner snaps onto it.
+  const box = article(fence('', '+----------+\n| 中文字  |\n+----------+'));
+  assert.match(box.querySelector('[data-code-diagram]').innerHTML, /width: 11ch/);
+  const free = article(fence('', '数据源\n  |\n  v\n清洗'));
+  assert.equal(free.querySelectorAll('[data-code-diagram] pre code span').length, 0);
 });
 
 test('line numbers stay outside multiline comments', async () => {
@@ -163,4 +170,40 @@ test('heading colour reaches the heading text in every style', () => {
     if (variant === 'index-editorial') assert.match(heading.querySelector('span').getAttribute('style'), /color: #285849/);
     if (variant === 'bracket-title') assert.match(heading.querySelector('span').getAttribute('style'), /rgba\(40, 88, 73, 0\.55\)/);
   }
+});
+
+test('SQL functions, readable comments and monospace ligatures', async () => {
+  await loadCodeHighlighter();
+  const code = article(fence('sql', '-- 中文注释\nSELECT ROUND(a) FROM t(b)')).querySelector('pre code');
+  const spans = [...code.querySelectorAll('span')];
+  assert.ok(spans.some((span) => span.textContent === 'ROUND'));
+  assert.ok(!spans.some((span) => span.textContent === 't'));
+  const comment = spans.find((span) => span.textContent.includes('中文注释'));
+  assert.doesNotMatch(comment.getAttribute('style'), /italic|#75715E/);
+  assert.equal(readableOn('#FFFFFF', '#000000', '#FFFFFF'), '#FFFFFF');
+  const mono = article('| a |\n| --- |\n| >= 1 |', { fontFamily: 'mono' });
+  assert.match(mono.querySelector('td').getAttribute('style'), /font-variant-ligatures: none/);
+});
+
+test('leading inline code, footnote numbers and list markers', () => {
+  assert.match(article('`a` 开头').querySelector('code').getAttribute('style'), /^margin: 0 2px 0 0;/);
+  const link = article('[链接](https://example.org)').querySelector('[data-link-note]');
+  assert.equal(link.querySelector('sup'), null);
+  assert.equal(link.nextElementSibling.nodeName, 'SUP');
+  const item = article('- 一\n- 二', { listMarkerColor: 'theme' }).querySelector('li');
+  assert.match(item.getAttribute('style'), /color: #285849/);
+  assert.match(item.firstElementChild.getAttribute('style'), /color: #2B2F36/);
+  const nested = article('- 一\n  - 二', { listMarkerColor: 'theme' }).querySelector('li');
+  assert.ok([...nested.children].some((child) => child.nodeName === 'UL'));
+  const deep = [...article('- 1\n  - 2\n    - 3\n      - 4').querySelectorAll('ul')].at(-1);
+  assert.match(deep.getAttribute('style'), /list-style-type: square/);
+});
+
+test('nested anchor contents and stray Chinese spaces can be removed', () => {
+  assert.equal(stripLeadingOrgToc('- [甲](#org1)\n  - [乙](#org2)\n\n正文'), '正文');
+  assert.equal(stripLeadingOrgToc('- [甲](#intro)\n\n正文'), '- [甲](#intro)\n\n正文');
+  assert.equal(trimCjkSpaces('分类、 计算 `中 文` 和 SQL 语句'), '分类、计算 `中 文` 和 SQL 语句');
+  const cells = article('| 名 | 数 |\n| --- | --- |\n| 甲 | 1,200 |', { tableAlign: 'numeric' }).querySelectorAll('td');
+  assert.match(cells[0].getAttribute('style'), /text-align: left/);
+  assert.match(cells[1].getAttribute('style'), /text-align: right/);
 });

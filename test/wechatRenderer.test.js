@@ -75,5 +75,5 @@ test('footnotes group repeated external links and keep WeChat article links as a
   assert.equal(html.split('https://example.org/tutorial#chapter-1').length - 1, 1);
   assert.equal(html.split('[1]</sup>').length - 1, 2);
   assert.match(html, /<a href="https:\/\/mp\.weixin\.qq\.com\/s\/example"[^>]*>公众号文章<\/a>/);
-  assert.match(html, /相似域名<sup[^>]*>\[2\]<\/sup>/);
+  assert.match(html, /相似域名<\/span><sup[^>]*>\[2\]<\/sup>/);
 });

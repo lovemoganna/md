@@ -762,7 +762,7 @@ function syncStylePanelUI() {
   dom.componentOptions.forEach((select) => {
     const key = select.dataset.componentOption;
     select.value = componentStyleValue(s, key);
-    select.disabled = (key === 'captionAlign' || key === 'captionSize') && s.showImageCaption === false;
+    select.disabled = key.startsWith('caption') && s.showImageCaption === false;
   });
   dom.toggleJustify.classList.toggle('active', !!s.justifyText);
   dom.toggleIndent.classList.toggle('active', !!s.firstLineIndent);

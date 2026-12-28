@@ -39,6 +39,28 @@ const signatures = [
   }],
 ];
 
+const sqlFunctions = new Set(`round trunc truncate length len char_length octet_length concat concat_ws replace lpad rpad ltrim rtrim
+  split_part string_split regexp_replace regexp_matches regexp_extract regexp_like strpos instr position reverse repeat
+  date_trunc date_part date_diff datediff date_add date_sub date_format strftime strptime to_char to_date to_timestamp
+  now epoch age make_date last_day ifnull nvl nvl2 isnull iif if greatest least sign sqrt exp ln log log10 log2 random
+  string_agg group_concat array_agg list listagg median mode quantile_cont quantile_disc any_value approx_count_distinct
+  stddev stddev_samp stddev_pop variance var_samp corr bool_and bool_or count_if countif try_cast unnest generate_series
+  json_extract json_extract_string json_value json_object json_array to_json md5 hash uuid gen_random_uuid
+  cume_dist percent_rank nth_value range interval`.split(/\s+/));
+
+/** highlight.js leaves many common SQL functions uncoloured. */
+export function markSqlFunctions(html) {
+  let depth = 0;
+  return html.split(/(<span[^>]*>|<\/span>)/).map((part) => {
+    if (part.startsWith('<span')) { depth += 1; return part; }
+    if (part === '</span>') { depth -= 1; return part; }
+    if (depth) return part;
+    return part.replace(/(^|[^\w.])([A-Za-z_]\w*)(?=\()/g, (match, before, name) => (
+      sqlFunctions.has(name.toLowerCase()) ? `${before}<span class="hljs-built_in">${name}</span>` : match
+    ));
+  }).join('');
+}
+
 /** The grammar to highlight with, or '' to leave the block plain. */
 export function resolveCodeLanguage(name, code, isKnown) {
   const label = (name || '').replace(/^\{?\.?|\}$/g, '').toLowerCase();
