@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { parseHTML } from 'linkedom';
-import { contrastRatio, parseColor, readableOn } from '../src/articleContrast.js';
+import { badgeColors, contrastRatio, countUnreadableText, parseColor, readableOn } from '../src/articleContrast.js';
 import { CODE_THEMES, COLOR_SWATCHES, DEFAULT_STYLE_STATE, THEME_PRESETS } from '../src/themes.js';
-import { loadCodeHighlighter, renderWeChatHtml } from '../src/wechatRenderer.js';
+import { loadCodeHighlighter, loadMathRenderer, renderWeChatHtml } from '../src/wechatRenderer.js';
 import { appendExternalLinkReferences } from '../src/wechatPublish.js';
 
 const article = (markdown, style = {}) => parseHTML(`<!doctype html><html><body>${renderWeChatHtml(markdown, { ...DEFAULT_STYLE_STATE, ...style }).html}</body></html>`)
@@ -109,4 +109,80 @@ test('a bare address stops at Chinese punctuation', () => {
   assert.equal(root.querySelector('[data-link-note]').textContent, 'https://example.org/a');
   assert.ok(root.querySelector('.article-note-ref'));
   assert.equal(article('https://example.com/路径a').querySelector('[data-link-note]').textContent, 'https://example.com/路径a');
+});
+
+test('light badges keep their fill and take dark text', () => {
+  assert.deepEqual(badgeColors('#285849'), { fill: '#285849', text: '#FFFFFF', dark: false });
+  assert.equal(badgeColors('#E0533C').text, '#FFFFFF');
+  const pill = { primaryColor: '#EC87A8', headingStyles: { ...DEFAULT_STYLE_STATE.headingStyles, h2: 'pill-badge' } };
+  const root = article('## 标题 `码` [链](https://example.org)', pill);
+  const badge = root.querySelector('[data-filled]');
+  assert.equal(declared(badge, 'background-color'), '#EC87A8');
+  assert.equal(declared(badge, 'color'), '#18181B');
+  assert.deepEqual(unreadable(root), []);
+  const header = article('| `x` |\n|---|\n| y |', { tableStyle: 'bold-header' }).querySelector('th code');
+  assert.equal(declared(header, 'margin'), '0 2px 0 0');
+  assert.equal(badgeColors('#FFFFFF').text, '#FFFFFF');
+  assert.ok(contrastRatio(parseColor(badgeColors('#FFFFFF').fill), [255, 255, 255, 1]) >= 4.5);
+});
+
+test('a stray quote in raw HTML does not stop the contrast pass', () => {
+  const root = article('<div>温度<0℃，5"屏幕</div>\n\n**bold**', { primaryColor: '#EC87A8' });
+  assert.notEqual(declared(root.querySelector('strong'), 'color'), '#EC87A8');
+});
+
+test('author colours are kept and reported', () => {
+  const markdown = '<div style="background-color: #111111;">\n\n正文 **粗**\n\n</div>';
+  const result = renderWeChatHtml(markdown, DEFAULT_STYLE_STATE);
+  assert.equal(result.hasAuthorStyles, true);
+  assert.equal(renderWeChatHtml('正文 <span style="margin: 0">x</span>', DEFAULT_STYLE_STATE).hasAuthorStyles, false);
+  const root = article(markdown);
+  assert.equal(root.querySelector('div').getAttribute('style'), 'background-color: #111111;');
+  const computed = (element) => {
+    let color = '#000000';
+    for (let node = element; node?.getAttribute; node = node.parentElement) {
+      if (declared(node, 'color')) { color = declared(node, 'color'); break; }
+    }
+    return {
+      color,
+      backgroundColor: declared(element, 'background-color') || 'rgba(0, 0, 0, 0)',
+      backgroundImage: declared(element, 'background-image') || 'none',
+      backgroundSize: declared(element, 'background-size') || 'auto',
+      backgroundClip: declared(element, 'background-clip') || 'border-box',
+      opacity: declared(element, 'opacity') || '1',
+      display: declared(element, 'display') || 'block',
+      visibility: 'visible',
+      fontSize: declared(element, 'font-size') || '16px',
+      listStyleType: 'none',
+    };
+  };
+  assert.ok(countUnreadableText(root, computed) > 0);
+  assert.equal(countUnreadableText(article('正文 **粗**'), computed), 0);
+  const count = (css) => countUnreadableText(parseHTML(`<section><p style="${css}">字</p></section>`).document.querySelector('section'), computed);
+  assert.equal(count('color: #FFFFFF;'), 1);
+  assert.equal(count('color: #000000; opacity: 0.2;'), 1);
+  assert.equal(count('background-color: #000000; color: #FFFFFF; opacity: 0.5;'), 1);
+  assert.equal(count('background-color: #0000FF; color: #FFFFFF; opacity: 0.7;'), 0);
+  assert.equal(count('color: #FFFFFF; background-image: url(a.png);'), 0);
+  assert.equal(count('color: #FFFFFF; display: none;'), 0);
+  assert.equal(count('color: #FFFFFF; background-clip: text; background-image: linear-gradient(#fff, #fff);'), 0);
+});
+
+test('paragraphs with a long unbroken run are not justified', async () => {
+  await loadMathRenderer();
+  const align = (markdown, style = {}) => declared(article(markdown, { justifyText: true, ...style }).querySelector('p'), 'text-align');
+  assert.equal(align('一段普通的正文 `code`'), 'justify');
+  assert.equal(align('一段正文 `inline_code_identifier`'), 'left');
+  assert.equal(align('一段正文 `inline_code_identifier`', { inlineCodeWrap: 'anywhere' }), 'justify');
+  assert.equal(align('一段正文 `inline_code_identifier` anotherlongidentifier', { inlineCodeWrap: 'anywhere' }), 'left');
+  assert.equal(align('一段正文 [链接](https://example.org) 注释[^a]\n\n[^a]: 注'), 'justify');
+  assert.equal(align('well-known-hyphenated-words'), 'justify');
+  assert.equal(align('abcdefghij&emsp;klmnopqrst'), 'justify');
+  assert.equal(align('abcdefghij<BR>klmnopqrst'), 'justify');
+  assert.equal(align('abcdefghij&nbsp;klmnopqrst'), 'left');
+  assert.equal(align('abcdefghij\u00a0klmnopqrst'), 'left');
+  assert.equal(align('достопримечательность'), 'left');
+  assert.equal(align('<span style="white-space: nowrap">不换行的一段文字</span>'), 'left');
+  assert.equal(align('公式 $x^2$'), 'justify');
+  assert.equal(align('公式 $a+b+c+d+e+f+g+h+i+j+k+l$'), 'left');
 });

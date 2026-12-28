@@ -30,6 +30,7 @@ import {
 } from './themes.js';
 import { COMPONENT_SPECIMENS } from './componentSpecimens.js';
 import { DEFAULT_MARKDOWN, BUILTIN_TEMPLATES } from './defaultDoc.js';
+import { badgeColors, countUnreadableText, parseColor, readableOn } from './articleContrast.js';
 import { renderWeChatHtml, applyPanguSpacing, loadCodeHighlighter, loadMathRenderer, isExternalLink } from './wechatRenderer.js';
 import { useWeChatCodeSnippets, prepareCodeCards, appendExternalLinkReferences, flattenNestedLists, countPrivateImages } from './wechatPublish.js';
 import { mergeStyle, normalizedArticleScale } from './styleState.js';
@@ -714,6 +715,13 @@ function syncStylePanelUI() {
   dom.inputCustomColor.value = normalizedHex;
   dom.customColorPreview.style.backgroundColor = normalizedHex;
   dom.inputCustomHex.value = normalizedHex;
+  const textInk = readableOn(normalizedHex);
+  const colorHint = document.getElementById('color-contrast-hint');
+  colorHint.hidden = textInk === normalizedHex;
+  if (!colorHint.hidden) {
+    const badge = badgeColors(normalizedHex);
+    colorHint.textContent = `为保证清晰，这个颜色用作文字时会加深为 ${textInk}${badge.dark ? '，实心标签改用深色文字' : ''}。`;
+  }
 
   dom.selectHeadingLevel.value = s.activeHeadingLevel || 'h2';
   populateHeadingVariantOptions();
@@ -966,6 +974,67 @@ function applyArticleScale(percent, root = dom.previewContent) {
   });
 }
 
+let contrastTimer = 0;
+
+/** Author HTML and custom CSS keep their colours, so low contrast there is reported. */
+const colorCss = /(?:^|[{;\s])(?:color|background(?:-color|-image)?|opacity)\s*:/i;
+const customColors = () => colorCss.test(dom.customCssTag.textContent);
+
+let colorProbe;
+const probed = new Map();
+function computedColor(value) {
+  const plain = parseColor(value);
+  if (plain) return plain;
+  if (probed.has(value)) return probed.get(value);
+  colorProbe ??= Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d', { willReadFrequently: true });
+  colorProbe.clearRect(0, 0, 1, 1);
+  colorProbe.fillStyle = value;
+  colorProbe.fillRect(0, 0, 1, 1);
+  const [r, g, b, a] = colorProbe.getImageData(0, 0, 1, 1).data;
+  const color = [r, g, b, a / 255];
+  if (probed.size > 500) probed.clear();
+  probed.set(value, color);
+  return color;
+}
+
+function unreadableAuthorText() {
+  const article = dom.previewContent.querySelector('#wechat-article-root');
+  if (!article || (!customColors() && !state.hasAuthorStyles)) return 0;
+  const dark = dom.canvasCard.classList.contains('wechat-dark-sim');
+  if (!dark) return countUnreadableText(article, (element) => getComputedStyle(element), computedColor);
+  const still = document.createElement('style');
+  still.textContent = '#wechat-canvas-card, #wechat-canvas-card * { transition: none !important; }';
+  document.head.append(still);
+  dom.canvasCard.classList.remove('wechat-dark-sim');
+  try {
+    return countUnreadableText(article, (element) => getComputedStyle(element), computedColor);
+  } finally {
+    dom.canvasCard.classList.add('wechat-dark-sim');
+    getComputedStyle(article).color;
+    still.remove();
+  }
+}
+
+const contrastNote = (count) => `自定义 CSS 或手写 HTML 让 ${count} 处文字与底色的对比度低于 4.5:1，可能难以阅读。`;
+
+let contrastStale = false;
+function syncContrastHint() {
+  clearTimeout(contrastTimer);
+  const hint = document.getElementById('css-contrast-hint');
+  const custom = customColors();
+  // Measuring reads every element's style, so it waits until the hint can be seen.
+  contrastStale = custom && (state.viewMode !== 'style' || dom.customCssInput.closest('[data-cat-group]').classList.contains('hidden'));
+  if (contrastStale) return;
+  const count = custom ? unreadableAuthorText() : 0;
+  hint.hidden = !count;
+  hint.textContent = count ? contrastNote(count) : '';
+}
+
+function scheduleContrastCheck() {
+  clearTimeout(contrastTimer);
+  contrastTimer = setTimeout(syncContrastHint, 600);
+}
+
 const removedContentNote = (tags) => `出于安全，文稿里的部分 ${tags.map((tag) => `<${tag}>`).join('、')} 标签已移除，请核对文章内容。`;
 
 function renderPreview() {
@@ -992,6 +1061,8 @@ function renderPreview() {
   if (result.frontMatterHidden && !state.frontMatterHidden) showToast('文首的 YAML 信息不会出现在文章里');
   state.frontMatterHidden = result.frontMatterHidden;
   applyArticleScale(style.articleScale);
+  state.hasAuthorStyles = result.hasAuthorStyles;
+  scheduleContrastCheck();
   syncProofInfo(style);
   loadRenderAssets(result);
   if (!markdown.trim() && !style.enableHeaderCard && !style.enableFooterCard) {
@@ -1104,6 +1175,7 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
   const references = appendExternalLinkReferences(clone, state.style);
   if (references) applyArticleScale(normalizedArticleScale(state.style.articleScale), references);
   clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
+  clone.querySelectorAll('[data-code-fill]').forEach((code) => code.removeAttribute('data-code-fill'));
 
   // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
   //    so WeChat UEditor never swallows top/bottom section margins or backgrounds on paste
@@ -1558,6 +1630,10 @@ function bindEvents() {
     const privateImages = countPrivateImages(dom.previewContent);
     dom.modalImageNote.hidden = !privateImages;
     dom.modalImageNote.textContent = `有 ${privateImages} 张图片不是公开网址，公众号可能无法读取。粘贴后请逐张核对，缺失的图片需要在公众号后台上传。`;
+    const unreadable = unreadableAuthorText();
+    const contrastHint = document.getElementById('modal-contrast-note');
+    contrastHint.hidden = !unreadable;
+    contrastHint.textContent = unreadable ? contrastNote(unreadable) : '';
     dom.modalExternalLinkNote.hidden = !dom.previewContent.querySelector('.article-footnotes')
       && ![...dom.previewContent.querySelectorAll('a[href]')].some((link) => isExternalLink(link.getAttribute('href')));
     dom.publishModal.showModal();
@@ -1673,6 +1749,7 @@ function bindEvents() {
           grp.classList.add('hidden');
         }
       });
+      if (contrastStale) scheduleContrastCheck();
     });
   });
 
@@ -2033,6 +2110,7 @@ function bindEvents() {
   dom.customCssInput.addEventListener('input', () => {
     state.style.customCss = dom.customCssInput.value;
     dom.customCssTag.textContent = scopeCustomCss(state.style.customCss);
+    scheduleContrastCheck();
     syncProofInfo(state.style);
     persistState();
   });
@@ -2401,6 +2479,7 @@ function setViewMode(mode) {
   if (state.specimenActive) setComponentSpecimen(false);
   else if (wasPreviewing) renderPreview();
   else syncProofInfo(state.style);
+  if (mode === 'style' && contrastStale) scheduleContrastCheck();
 }
 
 function syncPanels(focusTarget) {

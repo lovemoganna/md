@@ -169,7 +169,11 @@
 .wechat-dark-sim #wechat-article-root :is(a, [data-link-note], .article-highlight, mark, kbd, h1, h2, h3, h4, th) :is(strong, em, del, code, .article-anchor, .article-inline-math) { color: inherit !important; }
 .wechat-dark-sim #wechat-article-root :is(.article-highlight, mark, kbd) :is(a, sup, [data-link-note], .article-math-error) { color: inherit !important; }
 .wechat-dark-sim #wechat-article-root [data-filled] :is(a, sup, [data-link-note], .article-highlight, .article-math-error, kbd, mark, strong, em, del, .article-anchor, .article-inline-math) { color: inherit !important; background: transparent !important; }
+.wechat-dark-sim #wechat-article-root [data-filled] code { color: inherit !important; background: transparent !important; }
+.wechat-dark-sim #wechat-article-root [data-filled] code[data-code-fill="tint"] { box-shadow: inset 0 0 0 1px currentColor; }
+.wechat-dark-sim #wechat-article-root [data-filled] code[data-code-fill="outline"] { border-color: currentColor !important; }
 .wechat-dark-sim #wechat-article-root .article-table th { background-color: #2a2f2c !important; }
+.wechat-dark-sim #wechat-article-root th[data-filled] :is(a, [data-link-note], .article-anchor) { border-bottom-color: currentColor !important; }
 .wechat-dark-sim #wechat-article-root .article-task:not([data-checked]) { background-color: transparent !important; }
 .wechat-dark-sim #wechat-article-root details { border-color: #4a5750 !important; }
 .wechat-dark-sim #wechat-article-root summary { color: #add6bd !important; }

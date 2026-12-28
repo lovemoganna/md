@@ -296,11 +296,12 @@
               <h3 class="style-label">自定义色</h3>
               <div class="custom-color-row">
                 <label class="color-well-wrap" for="input-custom-color" title="点击选择任意自定义主题色">
-                  <input type="color" id="input-custom-color" value="#232629" />
+                  <input type="color" id="input-custom-color" value="#232629" aria-label="选择自定义主题色" />
                   <span id="custom-color-preview" class="color-well-swatch" style="background-color: #232629;"></span>
                 </label>
-                <input type="text" id="input-custom-hex" class="custom-hex-input" value="#232629" maxlength="7" aria-label="十六进制颜色值" />
+                <input type="text" id="input-custom-hex" class="custom-hex-input" value="#232629" maxlength="7" aria-label="十六进制颜色值" aria-describedby="color-contrast-hint" />
               </div>
+              <p id="color-contrast-hint" class="theme-subtitle-hint" hidden></p>
             </div>
           </div>
 
@@ -591,12 +592,13 @@
                 </div>
               </div>
               <textarea
-                id="custom-css-input" aria-label="自定义 CSS"
+                id="custom-css-input" aria-label="自定义 CSS" aria-describedby="css-contrast-hint"
                 class="custom-css-textarea"
                 rows="4"
                 spellcheck="false"
                 placeholder="/* 可选：针对 #wechat-article-root 编写自定义 CSS，如 h2 { letter-spacing: 2px; } */"
               ></textarea>
+              <p id="css-contrast-hint" class="theme-subtitle-hint" hidden></p>
             </div>
           </div>
         </div>
@@ -626,6 +628,7 @@
           <button type="button" id="modal-btn-copy-html" class="text-link-btn">复制 HTML 源码</button>
           <p id="modal-content-note" class="delivery-note" hidden></p>
           <p id="modal-image-note" class="delivery-note" hidden></p>
+          <p id="modal-contrast-note" class="delivery-note" hidden></p>
           <p id="modal-external-link-note" class="delivery-note" hidden>正文外链需要已认证并开通微信支付的服务号。其他账号的读者可长按文末网址复制，最重要的一个链接可以填到公众号后台的「原文链接」。</p>
         </div>
         <div class="delivery-files">

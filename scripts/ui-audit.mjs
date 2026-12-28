@@ -61,6 +61,9 @@ const STATES = {
   'component-specimen': `${component('quote')} ${click('btn-component-specimen')}`,
   'style-brand': `${styleTab('brand')} ${click('toggle-header-card')} ${click('toggle-footer-card')}`,
   'style-advanced': styleTab('advanced'),
+  'style-light-color': `${styleTab('basic')} document.querySelector('[data-color-hex="#EC87A8"]').click();`,
+  'style-css-contrast': `${styleTab('advanced')} (() => { const css = document.getElementById('custom-css-input'); css.value = 'p { color: #dddddd !important; }'; css.dispatchEvent(new Event('input')); })();`,
+  'export-contrast': `${type('正文 <span style="color: #eeeeee">浅色</span>')} ${click('btn-publish-modal')}`,
   export: click('btn-publish-modal'),
   'export-toast': `${click('btn-publish-modal')} ${click('modal-btn-export-json')}`,
   'export-long-title': `${type(LONG_TITLE)} ${click('btn-publish-modal')}`,
@@ -75,6 +78,7 @@ const expected = (state) => {
     'write-insert-menu': '.editor-more-options', 'write-save-error': '[data-save-error]',
     'style-basic': '#ctrl-theme-gallery', 'style-compare': '#btn-compare-style[aria-pressed="true"]',
     'style-brand': '#input-footer-cta', 'style-advanced': '#custom-css-input',
+    'style-light-color': '#color-contrast-hint', 'style-css-contrast': '#css-contrast-hint', 'export-contrast': '#modal-contrast-note',
     'export-toast': '.toast-item', toast: '.toast-item', update: '#build-update',
   }[state] || { write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
 };

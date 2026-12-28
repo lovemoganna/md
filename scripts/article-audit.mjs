@@ -11,6 +11,8 @@ const image = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///ywAAAAAAQABAAACAUw
 export const ARTICLE_SAMPLE = [
   `# 一级标题 **加粗** \`code\` ${long}`,
   `正文 **加粗** *斜体* ~~删除~~ ==高亮 [链接](https://example.org/h) \`code\`~~删除~~== 和 \`inline_code\` 与 \`${long}\`，[外链](https://example.org/a)，[公众号](https://mp.weixin.qq.com/s/example)，<https://example.org/${long}>，注释[^n]，$E=mc^2$，<kbd>Ctrl</kbd> <mark>标记 ~~删除~~ [链接](https://example.org/m)</mark> [目录](#top)。`,
+  `只有行内代码很长的段落 \`${long}\` 结束。`,
+  '普通段落保持两端对齐，这里没有很长的连续字符。',
   '## 二级标题 **加粗** *斜体* `code` [链接](https://example.org/b) ==高亮== $x$ $\\frac{a$',
   '## ==高亮标题== [目录](#top)',
   `## ${long}`,
@@ -98,6 +100,15 @@ export function measureArticle() {
       && box.height > parseFloat(style.fontSize) * 2 * scale) {
       issues.push({ check: 'article-wrapped-number', target: label(element), detail: `${Math.round(box.height)}px high` });
     }
+    if (element.localName === 'p' && style.textAlign === 'justify') {
+      let run = '';
+      const walker = document.createTreeWalker(element, NodeFilter.SHOW_TEXT);
+      while (walker.nextNode()) {
+        const code = walker.currentNode.parentElement.closest('code');
+        run += code && getComputedStyle(code).wordBreak === 'break-all' ? ' ' : walker.currentNode.nodeValue;
+      }
+      if (/[A-Za-z0-9_]{16,}/.test(run)) issues.push({ check: 'article-stretched', target: label(element), detail: 'justified paragraph with a long unbroken run' });
+    }
     if (texts.length && style.display !== 'inline' && element.scrollWidth > element.clientWidth + 1 && element.clientWidth && !element.matches(scrollers)) {
       issues.push({ check: 'article-text-overflow', target: label(element), detail: `${element.scrollWidth} in ${element.clientWidth}` });
     }
@@ -144,6 +155,7 @@ export function sweepArticle(measureSource) {
   }
   press('[data-theme-id="elegant"]');
   lineNumbers();
+  if (!$('#toggle-justify').classList.contains('active')) press('#toggle-justify');
   for (const swatch of all('[data-color-hex]')) {
     swatch.click();
     check(`color=${swatch.dataset.colorHex}`);
