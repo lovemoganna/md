@@ -1,12 +1,17 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { createDocStore } from '../src/docStore.js';
 import {
+  LINKEDIN_CAPTION_LIMIT,
   WECHAT_DIGEST_LIMIT,
   WECHAT_TITLE_LIMIT,
   charCount,
   derivedDigest,
   derivedTitle,
+  leadingH1DuplicatesTitle,
+  leadingH1Text,
   publishCheck,
+  resolvePublishCaption,
   resolvePublishDigest,
   resolvePublishTitle,
   stripMarkdown,
@@ -44,4 +49,47 @@ test('publish check flags WeChat title and digest limits', () => {
   const digestCheck = publishCheck('标题', longDigest);
   assert.equal(digestCheck.ok, false);
   assert.match(digestCheck.text, /超过公众号 120 字/);
+});
+
+test('empty LinkedIn caption is allowed and counted separately', () => {
+  assert.equal(resolvePublishCaption({}), '');
+  assert.equal(resolvePublishCaption({ caption: '图文\r\n配文' }), '图文\n配文');
+  const check = publishCheck('短标题', '短摘要', { caption: '', markdown: '## 小节\n\n正文' });
+  assert.equal(check.ok, true);
+  assert.match(check.text, /配文 0\/3000/);
+  assert.equal(charCount('配文👍'), 3);
+});
+
+test('publish check warns when LinkedIn caption exceeds 3000 characters', () => {
+  const caption = '文'.repeat(LINKEDIN_CAPTION_LIMIT + 1);
+  const check = publishCheck('短标题', '短摘要', { caption, markdown: '正文' });
+  assert.equal(check.ok, false);
+  assert.match(check.text, /配文 3001 字，超过 LinkedIn 3000 字/);
+  const atLimit = publishCheck('短标题', '短摘要', { caption: '文'.repeat(LINKEDIN_CAPTION_LIMIT) });
+  assert.equal(atLimit.ok, true);
+});
+
+test('publish check warns when the body starts with the same H1 as the title', () => {
+  assert.equal(leadingH1Text('# 开篇\n\n正文'), '开篇');
+  assert.equal(leadingH1Text('---\ntitle: x\n---\n\n# 开篇\n'), '开篇');
+  assert.equal(leadingH1Text('开篇\n===\n\n正文'), '开篇');
+  assert.equal(leadingH1Text('## 小节\n\n正文'), '');
+  assert.equal(leadingH1Text('导语\n\n# 开篇'), '');
+  assert.equal(leadingH1DuplicatesTitle('# 发布标题\n\n正文', '发布标题'), true);
+  assert.equal(leadingH1DuplicatesTitle('# 正文标题\n\n正文', '另一标题'), false);
+  const check = publishCheck('发布标题', '短摘要', { markdown: '# 发布标题\n\n正文' });
+  assert.equal(check.ok, false);
+  assert.match(check.text, /正文开头的一级标题与发布标题相同/);
+  const kept = publishCheck('发布标题', '短摘要', { markdown: '# 正文标题\n\n正文' });
+  assert.equal(kept.ok, true);
+});
+
+test('caption persists with the draft library', () => {
+  const key = 'docs';
+  const values = new Map();
+  const storage = { getItem: (name) => values.get(name) ?? null, setItem: (name, value) => values.set(name, value) };
+  const store = createDocStore(storage, key);
+  store.write([{ id: 'a', title: '稿', content: '正文', caption: 'LinkedIn 配文' }]);
+  const loaded = createDocStore(storage, key).load([]).docs[0];
+  assert.equal(loaded.caption, 'LinkedIn 配文');
 });

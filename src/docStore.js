@@ -18,6 +18,7 @@ function parseDocs(raw) {
       docs.push({
         ...doc,
         title: typeof doc.title === 'string' ? doc.title : '',
+        caption: typeof doc.caption === 'string' ? doc.caption.replace(/\r\n?/g, '\n') : '',
         content: (doc.content ?? '').replace(/\r\n?/g, '\n'),
       });
     } else if (doc !== null) {

@@ -109,6 +109,12 @@
             <span id="publish-digest-count" class="publish-count">0/120</span>
             <button type="button" id="btn-copy-publish-digest" class="text-link-btn" aria-label="复制摘要">复制</button>
           </div>
+          <div class="publish-field publish-field-caption">
+            <label for="input-publish-caption">配文</label>
+            <textarea id="input-publish-caption" rows="2" maxlength="3200" spellcheck="false" placeholder="LinkedIn 图文帖配文，可留空"></textarea>
+            <span id="publish-caption-count" class="publish-count">0/3000</span>
+            <button type="button" id="btn-copy-publish-caption" class="text-link-btn" aria-label="复制配文">复制</button>
+          </div>
         </div>
         <div class="editor-toolbar" role="group" aria-label="Markdown 写作工具">
           <div class="toolbar-left">
@@ -152,14 +158,16 @@
         <div class="pane-head preview-head">
           <div class="preview-identity"><h2 class="pane-title">文章预览</h2><span id="preview-dimensions"></span></div>
           <div class="preview-controls">
-        <div class="device-width-switcher" role="group" aria-label="预览方式">
-          <button type="button" id="btn-preview-flow" class="device-btn active" aria-pressed="true">连续</button>
-          <button type="button" id="btn-preview-pages" class="device-btn" aria-pressed="false">分页</button>
-        </div>
-        <div class="device-width-switcher" role="group" aria-label="预览画布宽度">
-          <button type="button" data-width="mobile" class="device-btn active" title="最大 420 px">手机</button>
-          <button type="button" data-width="plus" class="device-btn" title="最大 540 px">宽屏</button>
-          <button type="button" data-width="pc" class="device-btn" title="最大 677 px">桌面</button>
+        <div class="preview-mode-switchers">
+          <div class="device-width-switcher" role="group" aria-label="预览方式">
+            <button type="button" id="btn-preview-flow" class="device-btn active" aria-pressed="true">连续</button>
+            <button type="button" id="btn-preview-pages" class="device-btn" aria-pressed="false">分页</button>
+          </div>
+          <div class="device-width-switcher" role="group" aria-label="预览画布宽度">
+            <button type="button" data-width="mobile" class="device-btn active" title="最大 420 px">手机</button>
+            <button type="button" data-width="plus" class="device-btn" title="最大 540 px">宽屏</button>
+            <button type="button" data-width="pc" class="device-btn" title="最大 677 px">桌面</button>
+          </div>
         </div>
 
         <div class="env-sim-switcher" role="group" aria-label="仿真环境">
@@ -175,7 +183,7 @@
             </div>
           </div>
         </div>
-        <p id="publish-check" class="publish-check" role="status">发布核对：标题与摘要</p>
+        <p id="publish-check" class="publish-check" role="status">发布核对：标题、摘要与配文</p>
         <div id="proof-info" class="proof-info" hidden>
           <span id="proof-version" role="status">当前校样</span>
           <span id="proof-type"></span>

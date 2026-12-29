@@ -41,10 +41,12 @@ import { decodeText } from './textDecoding.js';
 import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
 import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset } from './localImages.js';
 import {
+  LINKEDIN_CAPTION_LIMIT,
   WECHAT_DIGEST_LIMIT,
   WECHAT_TITLE_LIMIT,
   charCount,
   publishCheck,
+  resolvePublishCaption,
   resolvePublishDigest,
   resolvePublishTitle,
 } from './publishFields.js';
@@ -360,7 +362,12 @@ function activeDraft() {
 function currentPublishFields() {
   const draft = activeDraft();
   const title = resolvePublishTitle(draft, state.lastToc);
-  return { draft, title, digest: resolvePublishDigest(draft, state.markdown, title) };
+  return {
+    draft,
+    title,
+    digest: resolvePublishDigest(draft, state.markdown, title),
+    caption: resolvePublishCaption(draft),
+  };
 }
 
 function fillPublishField(input, value) {
@@ -369,14 +376,21 @@ function fillPublishField(input, value) {
 }
 
 function publishSnapshot(doc) {
-  return JSON.stringify([doc?.title || '', Boolean(doc?.titleCustom), doc?.digest || '', Boolean(doc?.digestCustom)]);
+  return JSON.stringify([
+    doc?.title || '',
+    Boolean(doc?.titleCustom),
+    doc?.digest || '',
+    Boolean(doc?.digestCustom),
+    resolvePublishCaption(doc),
+  ]);
 }
 
 function syncPublishFields() {
   const titleInput = document.getElementById('input-publish-title');
   const digestInput = document.getElementById('input-publish-digest');
-  if (!titleInput || !digestInput) return;
-  const { draft, title, digest } = currentPublishFields();
+  const captionInput = document.getElementById('input-publish-caption');
+  if (!titleInput || !digestInput || !captionInput) return;
+  const { draft, title, digest, caption } = currentPublishFields();
   const titleValue = draft?.titleCustom ? (draft.title || '') : title;
   const digestValue = draft?.digestCustom ? (draft.digest || '') : '';
   fillPublishField(titleInput, titleValue);
@@ -384,13 +398,17 @@ function syncPublishFields() {
     digestInput.value = digestValue;
     digestInput.placeholder = digest && !draft?.digestCustom ? digest : '未单独填写时取正文开头';
   }
+  fillPublishField(captionInput, caption);
   const titleCount = document.getElementById('publish-title-count');
   const digestCount = document.getElementById('publish-digest-count');
+  const captionCount = document.getElementById('publish-caption-count');
   titleCount.textContent = `${charCount(title)}/${WECHAT_TITLE_LIMIT}`;
   digestCount.textContent = `${charCount(digest)}/${WECHAT_DIGEST_LIMIT}`;
+  captionCount.textContent = `${charCount(caption)}/${LINKEDIN_CAPTION_LIMIT}`;
   titleCount.toggleAttribute('data-over', charCount(title) > WECHAT_TITLE_LIMIT);
   digestCount.toggleAttribute('data-over', charCount(digest) > WECHAT_DIGEST_LIMIT);
-  const check = publishCheck(title, digest);
+  captionCount.toggleAttribute('data-over', charCount(caption) > LINKEDIN_CAPTION_LIMIT);
+  const check = publishCheck(title, digest, { caption, markdown: state.markdown });
   const checkEl = document.getElementById('publish-check');
   checkEl.textContent = check.text;
   checkEl.toggleAttribute('data-warn', !check.ok);
@@ -1592,6 +1610,7 @@ function bindEvents() {
 
   const titleInput = document.getElementById('input-publish-title');
   const digestInput = document.getElementById('input-publish-digest');
+  const captionInput = document.getElementById('input-publish-caption');
   titleInput.addEventListener('input', () => {
     const draft = activeDraft();
     if (!draft) return;
@@ -1612,11 +1631,23 @@ function bindEvents() {
     stampDraft(draft);
     renderPreview();
   });
+  captionInput.addEventListener('input', () => {
+    const draft = activeDraft();
+    if (!draft) return;
+    const value = captionInput.value.replace(/\r\n?/g, '\n');
+    if (captionInput.value !== value) captionInput.value = value;
+    draft.caption = value;
+    stampDraft(draft);
+    renderPreview();
+  });
   document.getElementById('btn-copy-publish-title').addEventListener('click', () => {
     copyPublishText(currentPublishFields().title, '已复制发布标题');
   });
   document.getElementById('btn-copy-publish-digest').addEventListener('click', () => {
     copyPublishText(currentPublishFields().digest, '已复制摘要');
+  });
+  document.getElementById('btn-copy-publish-caption').addEventListener('click', () => {
+    copyPublishText(currentPublishFields().caption, '已复制配文');
   });
 
   // Keep Tab available for keyboard navigation.

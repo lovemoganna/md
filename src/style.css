@@ -403,6 +403,10 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   padding-block: var(--space-6);
   resize: none;
 }
+.publish-field-caption textarea {
+  max-height: calc(var(--control-height) + var(--control-height) + var(--space-16));
+  overflow-y: auto;
+}
 .publish-count { color: var(--text-muted); font: var(--type-data); white-space: nowrap; }
 .publish-count[data-over] { color: var(--text-danger); font: var(--type-caption-strong); }
 .publish-check {
@@ -413,8 +417,25 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   background: var(--bg-panel);
   color: var(--text-secondary);
   font: var(--type-caption);
+  overflow-wrap: anywhere;
 }
 .publish-check[data-warn] { color: var(--text-danger); font: var(--type-caption-strong); }
+
+@media (max-height: 560px) {
+  .editor-pane { min-height: 0; }
+  .publish-fields {
+    gap: var(--space-4);
+    padding-block: var(--space-4);
+    max-height: 36dvh;
+    min-height: 0;
+    overflow-y: auto;
+  }
+  .publish-field textarea {
+    height: var(--control-height);
+    max-height: var(--control-height);
+  }
+  .editor-textarea-wrap { overflow: auto; }
+}
 
 /* Preview ------------------------------------------------------------------ */
 
@@ -431,6 +452,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .preview-identity { display: flex; align-items: baseline; gap: 0 var(--space-8); min-width: 0; }
 #preview-dimensions { color: var(--text-muted); font: var(--type-data); white-space: nowrap; }
 .preview-controls { display: flex; gap: var(--space-8); }
+.preview-mode-switchers { display: flex; flex-wrap: wrap; gap: var(--space-8); min-width: 0; }
 .zoom-value { min-width: 52px; font-variant-numeric: tabular-nums; }
 .proof-info {
   display: flex;
@@ -470,7 +492,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .preview-controls { display: contents; }
   .preview-identity { grid-area: 1 / 1; flex-direction: column; }
   .preview-zoom { grid-area: 1 / 2; justify-self: end; }
-  .device-width-switcher { grid-area: 2 / 1; justify-self: start; }
+  .preview-mode-switchers { grid-area: 2 / 1; justify-self: start; }
   .env-sim-switcher { grid-area: 2 / 2; justify-self: end; }
   .proof-info { padding-inline: var(--space-12); }
   .publish-check { padding-inline: var(--space-12); }
