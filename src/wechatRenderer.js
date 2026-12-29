@@ -207,6 +207,40 @@ const cjkChar = '[\\u3400-\\u9fff，。、；：！？）》」』】”’]';
 const cjkNext = '[\\u3400-\\u9fff，。、；：！？（《「『【“‘]';
 const strayCjkSpace = new RegExp(`(${cjkChar})[ \\u00A0\\u3000]+(?=${cjkNext})`, 'g');
 
+const standaloneImage = /^\s{0,3}!\[[^\]]*]\s*(?:\([^)\n]+\)|\[[^\]\n]*])\s*$/;
+const markdownFence = /^\s{0,3}(`{3,}|~{3,})/;
+
+/**
+ * A picture written on its own line is a block image. Without a blank line,
+ * Markdown keeps it inside the previous paragraph or callout, and the image
+ * style settings never reach it.
+ */
+export function isolateStandaloneImages(markdown) {
+  const lines = String(markdown || '').split(/\r?\n/);
+  const out = [];
+  let fence = '';
+  for (let index = 0; index < lines.length; index += 1) {
+    const line = lines[index];
+    const fenceMatch = line.match(markdownFence);
+    if (fenceMatch) {
+      const marker = fenceMatch[1][0];
+      if (!fence) fence = marker;
+      else if (fence === marker) fence = '';
+      out.push(line);
+      continue;
+    }
+    if (fence || !standaloneImage.test(line)) {
+      out.push(line);
+      continue;
+    }
+    if (out.length && out[out.length - 1].trim() !== '') out.push('');
+    out.push(line);
+    const next = lines[index + 1];
+    if (next !== undefined && next.trim() !== '') out.push('');
+  }
+  return out.join('\n');
+}
+
 /** Drop spaces that sit between two Chinese characters. */
 export function trimCjkSpaces(markdown) {
   const labels = [...markdown.matchAll(linkLabel)].map(([, label]) => `\\[${label.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\]`);
@@ -839,7 +873,8 @@ export function renderWeChatHtml(markdownText, styleState) {
   const withoutToc = styleState.hideOrgToc
     ? stripLeadingOrgToc(articleMarkdown)
     : articleMarkdown;
-  const normalizedMarkdown = option('cjkSpacing') === 'trim' ? trimCjkSpaces(withoutToc) : withoutToc;
+  const spacedMarkdown = option('cjkSpacing') === 'trim' ? trimCjkSpaces(withoutToc) : withoutToc;
+  const normalizedMarkdown = isolateStandaloneImages(spacedMarkdown);
   const notes = new Map();
   const noteNumbers = new Map();
 
@@ -1458,7 +1493,15 @@ export function renderWeChatHtml(markdownText, styleState) {
     image(token) {
       const source = escapeHtml(token.href || '');
       const alt = escapeHtml(token.text || '');
-      return `<img class="article-inline-image" src="${source}" alt="${alt}" style="display: inline-block; max-width: 100%; height: auto; vertical-align: middle;" />`;
+      const imgStyle = styleState.imageStyle || 'rounded';
+      const width = option('imageWidth');
+      const imgSize = width === 'natural' ? '' : `width: ${width}%; `;
+      const radius = imgStyle === 'sharp' ? '0px' : imgStyle === 'polaroid' ? '4px' : '8px';
+      const frame = imgStyle === 'polaroid' ? ' padding: 6px; background-color: #FFFFFF; border: 1px solid #E5E7EB;' : '';
+      const shadow = option('imageShadow') === 'show'
+        ? (imgStyle === 'polaroid' ? ' box-shadow: 0 8px 24px rgba(15, 23, 42, 0.07);' : ' box-shadow: 0 4px 14px rgba(0, 0, 0, 0.06);')
+        : '';
+      return `<img class="article-inline-image" src="${source}" alt="${alt}" style="display: inline-block; ${imgSize}max-width: 100%; height: auto; vertical-align: middle; border-radius: ${radius};${frame}${shadow}" />`;
     },
 
     html(token) {

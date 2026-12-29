@@ -2751,7 +2751,14 @@ async function importImages(files) {
       showToast(`${file.name || '图片'}：${error.message || '无法读取'}`);
     }
   }
-  if (lines.length) insertAtCursor(`${lines.join('\n\n')}\n`);
+  if (lines.length) {
+    const area = dom.editorInput;
+    const before = area.value.slice(0, area.selectionStart);
+    const after = area.value.slice(area.selectionEnd);
+    const lead = !before || before.endsWith('\n\n') ? '' : before.endsWith('\n') ? '\n' : '\n\n';
+    const tail = !after ? '\n' : after.startsWith('\n\n') ? '' : after.startsWith('\n') ? '\n' : '\n\n';
+    insertAtCursor(`${lead}${lines.join('\n\n')}${tail}`);
+  }
   return true;
 }
 

@@ -51,6 +51,36 @@ test('inline images keep surrounding words in one paragraph and block images get
   assert.match(block, /<figure class="article-image"[^>]*>[\s\S]*<figcaption[^>]*>竹枝<\/figcaption>/);
 });
 
+test('a picture on its own line becomes a styled figure even without a blank line', () => {
+  const html = renderWeChatHtml(
+    '> [!TIP] 发布前试读\n> 复制排版后，在公众号后台再看一遍实际效果。\n![封面](./assets/cover.jpg)',
+    { ...DEFAULT_STYLE_STATE, imageStyle: 'polaroid', imageWidth: '60', imageAlign: 'left', imageShadow: 'hide', showImageCaption: true },
+  ).html;
+  assert.match(html, /<figure class="article-image"[^>]*width: 60%/);
+  assert.match(html, /margin-left: 0/);
+  assert.match(html, /border: 1px solid #E5E7EB/);
+  assert.match(html, /<figcaption[^>]*>封面<\/figcaption>/);
+  assert.doesNotMatch(html, /article-inline-image/);
+  assert.doesNotMatch(html, /实际效果。<br>/);
+});
+
+test('image frame and shadow settings also reach a picture inside a sentence', () => {
+  const html = renderWeChatHtml(
+    '如示意 ![竹枝](/bamboo.jpg) 所示。',
+    { ...DEFAULT_STYLE_STATE, imageStyle: 'sharp', imageWidth: '80', imageShadow: 'hide' },
+  ).html;
+  assert.match(html, /article-inline-image[^>]*width: 80%/);
+  assert.match(html, /border-radius: 0px/);
+  assert.doesNotMatch(html, /box-shadow/);
+});
+
+test('an image line inside a fence stays literal', () => {
+  const fence = '`'.repeat(3);
+  const html = render(`${fence}\n![封面](./assets/cover.jpg)\n${fence}`);
+  assert.match(html, /!\[封面\]\(\.\/assets\/cover\.jpg\)/);
+  assert.doesNotMatch(html, /<figure class="article-image"/);
+});
+
 test('Org identifiers and highlight syntax still render in prose', () => {
   const html = render('账户 account<sub>id</sub> 和 ==重点 **字段**==。');
   assert.ok(html.includes('account_id'));
