@@ -48,6 +48,7 @@ const STATES = {
   'write-empty': type(''),
   'write-long-title': type(LONG_TITLE),
   'write-insert-menu': `document.getElementById('editor-more').open = true;`,
+  'write-find': `document.getElementById('editor-find').hidden = false;`,
   'write-save-error': `Storage.prototype.setItem = () => { throw new Error('full'); }; ${type('# 保存失败')}`,
   preview: click('btn-view-preview'),
   'preview-phone-dark': `${click('btn-view-preview')} ${click('btn-sim-chrome')} ${click('btn-sim-dark')}`,
@@ -75,7 +76,7 @@ const STATES = {
 const expected = (state) => {
   if (state.startsWith('component-')) return `#component-${state === 'component-specimen' ? 'quote' : state.slice(10)}`;
   return {
-    'write-insert-menu': '.editor-more-options', 'write-save-error': '[data-save-error]',
+    'write-insert-menu': '.editor-more-options', 'write-find': '#editor-find', 'write-save-error': '[data-save-error]',
     'style-basic': '#ctrl-theme-gallery', 'style-compare': '#btn-compare-style[aria-pressed="true"]',
     'style-brand': '#input-footer-cta', 'style-advanced': '#custom-css-input',
     'style-light-color': '#color-contrast-hint', 'style-css-contrast': '#css-contrast-hint', 'export-contrast': '#modal-contrast-note',

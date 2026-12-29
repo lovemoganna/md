@@ -115,6 +115,16 @@
             <span id="publish-caption-count" class="publish-count">0/3000</span>
             <button type="button" id="btn-copy-publish-caption" class="text-link-btn" aria-label="复制配文">复制</button>
           </div>
+          <div class="publish-field publish-field-cover">
+            <label for="btn-choose-cover">封面</label>
+            <div class="publish-cover-current">
+              <img id="publish-cover-thumb" alt="" hidden />
+              <span id="publish-cover-status">未选择</span>
+            </div>
+            <button type="button" id="btn-choose-cover" class="text-link-btn" aria-label="选择封面">选择</button>
+            <button type="button" id="btn-clear-cover" class="text-link-btn" aria-label="清除封面">清除</button>
+            <input type="file" id="file-cover-input" accept="image/jpeg,image/png,image/webp" hidden />
+          </div>
         </div>
         <div class="editor-toolbar" role="group" aria-label="Markdown 写作工具">
           <div class="toolbar-left">
@@ -134,12 +144,24 @@
             <button type="button" data-md="task" class="md-tool-btn" title="插入核验任务清单">清单</button>
             <button type="button" data-md="table" class="md-tool-btn" title="插入表格">表格</button>
             <button type="button" data-md="hr" class="md-tool-btn" title="分割线">分割线</button>
+            <button type="button" data-md="link" class="md-tool-btn" title="插入 Markdown 链接">链接</button>
               <button type="button" id="btn-insert-image" class="md-tool-btn" title="插入本地图片">图片</button>
               <button type="button" id="btn-page-break" class="md-tool-btn" title="在光标处插入或删除分页标记">分页</button>
               <button type="button" id="btn-pangu-format" class="md-tool-btn" title="调整中英文与数字之间的空格">中英空格</button>
             </div>
           </details>
           <input type="file" id="file-image-input" accept="image/jpeg,image/png,image/webp" multiple hidden />
+        </div>
+        <div id="editor-find" class="editor-find" hidden>
+          <label for="input-find">查找</label>
+          <input type="text" id="input-find" autocomplete="off" spellcheck="false" />
+          <button type="button" id="btn-find-next" class="md-tool-btn">下一个</button>
+          <label for="input-replace">替换</label>
+          <input type="text" id="input-replace" autocomplete="off" spellcheck="false" />
+          <button type="button" id="btn-replace-one" class="md-tool-btn">替换</button>
+          <button type="button" id="btn-replace-all" class="md-tool-btn">全部</button>
+          <button type="button" id="btn-find-close" class="md-tool-btn" aria-label="关闭查找">关闭</button>
+          <span id="find-status" class="find-status" role="status"></span>
         </div>
         <div class="editor-textarea-wrap">
           <textarea
@@ -183,7 +205,7 @@
             </div>
           </div>
         </div>
-        <p id="publish-check" class="publish-check" role="status">发布核对：标题、摘要与配文</p>
+        <p id="publish-check" class="publish-check" role="status">发布核对：标题、摘要、配文与封面</p>
         <div id="proof-info" class="proof-info" hidden>
           <span id="proof-version" role="status">当前校样</span>
           <span id="proof-type"></span>
@@ -215,6 +237,9 @@
               </div>
 
               <!-- Rendered inline-styled WeChat HTML goes here -->
+              <figure id="preview-cover" class="preview-cover" hidden>
+                <img id="preview-cover-image" alt="公众号封面" />
+              </figure>
               <div id="wechat-preview-content" class="wechat-preview-content"></div>
 
               <!-- Optional Simulated WeChat Official Account Bottom Engagement Bar -->

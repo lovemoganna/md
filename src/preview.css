@@ -13,6 +13,17 @@
   zoom: var(--canvas-scale, 1);
 }
 
+.preview-cover {
+  margin: 0;
+  background: #f4f4f6;
+}
+.preview-cover img {
+  display: block;
+  width: 100%;
+  max-height: 148px;
+  object-fit: cover;
+}
+
 /* The poster export clones the paper and sets the width on its own container. */
 .wechat-canvas-card {
   width: 100%;

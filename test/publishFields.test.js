@@ -12,6 +12,7 @@ import {
   leadingH1Text,
   publishCheck,
   resolvePublishCaption,
+  resolvePublishCover,
   resolvePublishDigest,
   resolvePublishTitle,
   stripMarkdown,
@@ -84,12 +85,24 @@ test('publish check warns when the body starts with the same H1 as the title', (
   assert.equal(kept.ok, true);
 });
 
-test('caption persists with the draft library', () => {
+test('missing cover is noted without failing the publish check', () => {
+  assert.equal(resolvePublishCover({}), '');
+  assert.equal(resolvePublishCover({ cover: ' ./assets/cover.png ' }), './assets/cover.png');
+  const missing = publishCheck('短标题', '短摘要', { caption: '', markdown: '## 小节\n\n正文' });
+  assert.equal(missing.ok, true);
+  assert.match(missing.text, /未设置封面/);
+  const present = publishCheck('短标题', '短摘要', { caption: '', markdown: '## 小节\n\n正文', cover: './assets/cover.png' });
+  assert.equal(present.ok, true);
+  assert.doesNotMatch(present.text, /未设置封面/);
+});
+
+test('caption and cover persist with the draft library', () => {
   const key = 'docs';
   const values = new Map();
   const storage = { getItem: (name) => values.get(name) ?? null, setItem: (name, value) => values.set(name, value) };
   const store = createDocStore(storage, key);
-  store.write([{ id: 'a', title: '稿', content: '正文', caption: 'LinkedIn 配文' }]);
+  store.write([{ id: 'a', title: '稿', content: '正文', caption: 'LinkedIn 配文', cover: './assets/cover.png' }]);
   const loaded = createDocStore(storage, key).load([]).docs[0];
   assert.equal(loaded.caption, 'LinkedIn 配文');
+  assert.equal(loaded.cover, './assets/cover.png');
 });

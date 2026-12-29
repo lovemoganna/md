@@ -60,6 +60,10 @@ export function resolvePublishCaption(doc) {
   return typeof doc?.caption === 'string' ? doc.caption.replace(/\r\n?/g, '\n') : '';
 }
 
+export function resolvePublishCover(doc) {
+  return typeof doc?.cover === 'string' ? doc.cover.trim() : '';
+}
+
 function headingPlain(text) {
   return collapseSpace(stripMarkdown(text));
 }
@@ -90,6 +94,7 @@ export function leadingH1DuplicatesTitle(markdown, title) {
 export function publishCheck(title, digest, extra = {}) {
   const caption = extra.caption || '';
   const markdown = extra.markdown || '';
+  const cover = extra.cover || '';
   const titleLen = charCount(title);
   const digestLen = charCount(digest);
   const captionLen = charCount(caption);
@@ -100,9 +105,12 @@ export function publishCheck(title, digest, extra = {}) {
   if (digestLen > WECHAT_DIGEST_LIMIT) issues.push(`摘要 ${digestLen} 字，超过公众号 ${WECHAT_DIGEST_LIMIT} 字`);
   if (captionLen > LINKEDIN_CAPTION_LIMIT) issues.push(`配文 ${captionLen} 字，超过 LinkedIn ${LINKEDIN_CAPTION_LIMIT} 字`);
   if (leadingH1DuplicatesTitle(markdown, title)) issues.push('正文开头的一级标题与发布标题相同');
-  if (issues.length) return { ok: false, text: `发布核对：${issues.join('；')}` };
+  const coverNote = cover ? '' : '未设置封面';
+  if (issues.length) {
+    return { ok: false, text: `发布核对：${[...issues, coverNote].filter(Boolean).join('；')}` };
+  }
   return {
     ok: true,
-    text: `发布核对：标题 ${titleLen}/${WECHAT_TITLE_LIMIT} · 摘要 ${digestLen}/${WECHAT_DIGEST_LIMIT} · 配文 ${captionLen}/${LINKEDIN_CAPTION_LIMIT}`,
+    text: `发布核对：标题 ${titleLen}/${WECHAT_TITLE_LIMIT} · 摘要 ${digestLen}/${WECHAT_DIGEST_LIMIT} · 配文 ${captionLen}/${LINKEDIN_CAPTION_LIMIT}${coverNote ? ` · ${coverNote}` : ''}`,
   };
 }

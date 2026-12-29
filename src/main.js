@@ -39,7 +39,8 @@ import { createDocStore, editTime, mergeDrafts } from './docStore.js';
 import { sanitizeArticle, scopeCustomCss } from './articleSafety.js';
 import { decodeText } from './textDecoding.js';
 import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
-import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset } from './localImages.js';
+import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
+import { findNextIndex, replaceAllText } from './editorFind.js';
 import {
   LINKEDIN_CAPTION_LIMIT,
   WECHAT_DIGEST_LIMIT,
@@ -47,6 +48,7 @@ import {
   charCount,
   publishCheck,
   resolvePublishCaption,
+  resolvePublishCover,
   resolvePublishDigest,
   resolvePublishTitle,
 } from './publishFields.js';
@@ -367,6 +369,7 @@ function currentPublishFields() {
     title,
     digest: resolvePublishDigest(draft, state.markdown, title),
     caption: resolvePublishCaption(draft),
+    cover: resolvePublishCover(draft),
   };
 }
 
@@ -382,6 +385,7 @@ function publishSnapshot(doc) {
     doc?.digest || '',
     Boolean(doc?.digestCustom),
     resolvePublishCaption(doc),
+    resolvePublishCover(doc),
   ]);
 }
 
@@ -390,7 +394,7 @@ function syncPublishFields() {
   const digestInput = document.getElementById('input-publish-digest');
   const captionInput = document.getElementById('input-publish-caption');
   if (!titleInput || !digestInput || !captionInput) return;
-  const { draft, title, digest, caption } = currentPublishFields();
+  const { draft, title, digest, caption, cover } = currentPublishFields();
   const titleValue = draft?.titleCustom ? (draft.title || '') : title;
   const digestValue = draft?.digestCustom ? (draft.digest || '') : '';
   fillPublishField(titleInput, titleValue);
@@ -408,7 +412,8 @@ function syncPublishFields() {
   titleCount.toggleAttribute('data-over', charCount(title) > WECHAT_TITLE_LIMIT);
   digestCount.toggleAttribute('data-over', charCount(digest) > WECHAT_DIGEST_LIMIT);
   captionCount.toggleAttribute('data-over', charCount(caption) > LINKEDIN_CAPTION_LIMIT);
-  const check = publishCheck(title, digest, { caption, markdown: state.markdown });
+  const check = publishCheck(title, digest, { caption, markdown: state.markdown, cover });
+  syncCoverPreview(cover);
   const checkEl = document.getElementById('publish-check');
   checkEl.textContent = check.text;
   checkEl.toggleAttribute('data-warn', !check.ok);
@@ -417,6 +422,126 @@ function syncPublishFields() {
     simTitle.textContent = title || '公众号文章';
     simTitle.title = title || '公众号文章';
   }
+}
+
+let coverSync = 0;
+
+async function paintCoverImage(image, path) {
+  if (!image) return;
+  if (!path) {
+    image.hidden = true;
+    image.removeAttribute('src');
+    return;
+  }
+  const url = await assetUrl(path);
+  if (!url) {
+    image.hidden = true;
+    image.removeAttribute('src');
+    return;
+  }
+  image.src = url;
+  image.hidden = false;
+}
+
+async function syncCoverPreview(cover) {
+  const job = ++coverSync;
+  const thumb = document.getElementById('publish-cover-thumb');
+  const status = document.getElementById('publish-cover-status');
+  const preview = document.getElementById('preview-cover');
+  const previewImage = document.getElementById('preview-cover-image');
+  const clearBtn = document.getElementById('btn-clear-cover');
+  if (clearBtn) clearBtn.disabled = !cover;
+  if (status) status.textContent = cover ? '已选择' : '未选择';
+  await paintCoverImage(thumb, cover);
+  if (job !== coverSync) return;
+  if (preview) preview.hidden = !cover;
+  await paintCoverImage(previewImage, cover);
+  if (job !== coverSync) return;
+  if (cover && thumb?.hidden && status) status.textContent = '封面图片无法显示';
+  if (cover && preview && previewImage?.hidden) preview.hidden = true;
+}
+
+function replaceEditorRange(start, end, text) {
+  const area = dom.editorInput;
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(start, end);
+  if (document.execCommand('insertText', false, text)) return;
+  area.setRangeText(text, start, end, 'end');
+  state.markdown = area.value;
+  renderPreview();
+}
+
+function setFindStatus(text) {
+  const status = document.getElementById('find-status');
+  if (status) status.textContent = text;
+}
+
+function openFindBar() {
+  const bar = document.getElementById('editor-find');
+  const input = document.getElementById('input-find');
+  if (!bar || !input) return;
+  bar.hidden = false;
+  const selected = dom.editorInput.value.slice(dom.editorInput.selectionStart, dom.editorInput.selectionEnd);
+  if (selected && !selected.includes('\n')) input.value = selected;
+  input.focus();
+  input.select();
+}
+
+function closeFindBar() {
+  const bar = document.getElementById('editor-find');
+  if (!bar || bar.hidden) return false;
+  bar.hidden = true;
+  setFindStatus('');
+  dom.editorInput.focus({ preventScroll: true });
+  return true;
+}
+
+function findNextMatch() {
+  const query = document.getElementById('input-find')?.value || '';
+  const area = dom.editorInput;
+  const from = area.selectionEnd;
+  const index = findNextIndex(area.value, query, from);
+  if (index < 0) {
+    setFindStatus(query ? '没有找到' : '请输入查找内容');
+    return -1;
+  }
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(index, index + query.length);
+  setFindStatus('');
+  return index;
+}
+
+function replaceCurrentMatch() {
+  const query = document.getElementById('input-find')?.value || '';
+  const replacement = document.getElementById('input-replace')?.value || '';
+  const area = dom.editorInput;
+  if (!query) {
+    setFindStatus('请输入查找内容');
+    return;
+  }
+  const selected = area.value.slice(area.selectionStart, area.selectionEnd);
+  if (selected !== query) {
+    findNextMatch();
+    return;
+  }
+  replaceEditorRange(area.selectionStart, area.selectionEnd, replacement);
+  findNextMatch();
+}
+
+function replaceAllMatches() {
+  const query = document.getElementById('input-find')?.value || '';
+  const replacement = document.getElementById('input-replace')?.value || '';
+  if (!query) {
+    setFindStatus('请输入查找内容');
+    return;
+  }
+  const { text, count } = replaceAllText(dom.editorInput.value, query, replacement);
+  if (!count) {
+    setFindStatus('没有找到');
+    return;
+  }
+  replaceEditorRange(0, dom.editorInput.value.length, text);
+  setFindStatus(`已替换 ${count} 处`);
 }
 
 async function copyPublishText(text, ok) {
@@ -1169,6 +1294,7 @@ function renderPreview() {
   applyArticleScale(style.articleScale);
   const localRoot = dom.previewContent.querySelector('#wechat-article-root');
   if (localRoot) resolveLocalImages(localRoot).catch((error) => console.error(error));
+  syncCoverPreview(resolvePublishCover(activeDraft()));
   schedulePagePreview();
   state.hasAuthorStyles = result.hasAuthorStyles;
   scheduleContrastCheck();
@@ -1551,6 +1677,9 @@ function insertMarkdownSnippet(type) {
     case 'hr':
       replacement = `\n---\n`;
       break;
+    case 'link':
+      replacement = selected ? `[${selected}](https://)` : `[链接文字](https://)`;
+      break;
     default:
       return;
   }
@@ -1648,6 +1777,49 @@ function bindEvents() {
   });
   document.getElementById('btn-copy-publish-caption').addEventListener('click', () => {
     copyPublishText(currentPublishFields().caption, '已复制配文');
+  });
+  document.getElementById('btn-choose-cover').addEventListener('click', () => {
+    document.getElementById('file-cover-input').click();
+  });
+  document.getElementById('file-cover-input').addEventListener('change', async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    const draft = activeDraft();
+    if (!file || !draft) return;
+    try {
+      const saved = await storeImage(file);
+      draft.cover = saved.path;
+      stampDraft(draft);
+      persistState();
+      syncCoverPreview(draft.cover);
+      syncPublishFields();
+    } catch (error) {
+      showToast(`${file.name || '封面'}：${error.message || '无法读取'}`);
+    }
+  });
+  document.getElementById('btn-clear-cover').addEventListener('click', () => {
+    const draft = activeDraft();
+    if (!draft) return;
+    draft.cover = '';
+    stampDraft(draft);
+    persistState();
+    syncPublishFields();
+  });
+  document.getElementById('btn-find-next').addEventListener('click', findNextMatch);
+  document.getElementById('btn-replace-one').addEventListener('click', replaceCurrentMatch);
+  document.getElementById('btn-replace-all').addEventListener('click', replaceAllMatches);
+  document.getElementById('btn-find-close').addEventListener('click', closeFindBar);
+  document.getElementById('input-find').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      findNextMatch();
+    }
+  });
+  document.getElementById('input-replace').addEventListener('keydown', (event) => {
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      replaceCurrentMatch();
+    }
   });
 
   // Keep Tab available for keyboard navigation.
@@ -1847,7 +2019,16 @@ function bindEvents() {
     if (event.target.closest('.editor-more-options button')) more.open = false;
   });
   document.addEventListener('keydown', (event) => {
+    if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !dom.publishModal.open) {
+      const editorVisible = document.getElementById('editor-pane')?.checkVisibility();
+      if (editorVisible) {
+        event.preventDefault();
+        openFindBar();
+        return;
+      }
+    }
     if (event.key !== 'Escape' || dom.publishModal.open) return;
+    if (closeFindBar()) return;
     if (more.open) {
       more.open = false;
       more.querySelector('summary').focus();
