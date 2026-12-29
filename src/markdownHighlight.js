@@ -1,6 +1,6 @@
-/** Colour Markdown source without changing character widths.
- *  The editor overlay has to wrap at the same places as the textarea, so
- *  marks stay the same size and weight as the surrounding text.
+/** Colour Markdown source for the editor overlay.
+ *  Size and letter spacing stay the same as the textarea so wrapping matches.
+ *  Bold may use a heavier weight; the overlay is checked against caret drift.
  */
 
 const ESCAPE = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' };
@@ -32,7 +32,7 @@ function paintInline(text) {
     }
     const code = /^`([^`\n]+)`/.exec(rest);
     if (code) {
-      html += span('code', code[0]);
+      html += span('inline-code', code[0]);
       index += code[0].length;
       continue;
     }
@@ -76,14 +76,14 @@ export function highlightMarkdown(source) {
   let fence = '';
   return lines.map((line) => {
     if (fence) {
-      const html = span('code', line);
+      const html = span('fence', line);
       if (fenceClose(line, fence)) fence = '';
       return html;
     }
     const open = fenceOpen(line);
     if (open) {
       fence = open;
-      return span('code', line);
+      return span('fence', line);
     }
     const heading = /^( {0,3}#{1,6})(?:[ \t]+(.*))?$/.exec(line);
     if (heading) {
@@ -92,9 +92,9 @@ export function highlightMarkdown(source) {
       return `${span('mark-punct', marks)}${body ? ` <span class="md-heading">${paintInline(body)}</span>` : line.slice(marks.length) ? escapeHighlight(line.slice(marks.length)) : ''}`;
     }
     const quote = /^( {0,3}(?:> ?)+)(.*)$/.exec(line);
-    if (quote) return `${span('quote', quote[1])}${paintInline(quote[2])}`;
+    if (quote) return `${span('quote', quote[1])}<span class="md-quote-body">${paintInline(quote[2])}</span>`;
     const list = /^( {0,3}(?:[-*+]|\d+[.)])\s+)(.*)$/.exec(line);
-    if (list) return `${span('list', list[1])}${paintInline(list[2])}`;
+    if (list) return `${span('list', list[1])}<span class="md-list-body">${paintInline(list[2])}</span>`;
     if (/^ {0,3}(?:\*\s*){3,}$|^ {0,3}(?:-\s*){3,}$|^ {0,3}(?:_\s*){3,}$/.test(line)) {
       return span('mark-punct', line);
     }

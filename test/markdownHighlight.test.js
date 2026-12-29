@@ -24,7 +24,10 @@ test('headings, emphasis, links, lists, quotes, code and images stay distinguish
   assert.match(html, /md-image/);
   assert.match(html, /md-list/);
   assert.match(html, /md-quote/);
-  assert.match(html, /md-code/);
+  assert.match(html, /md-inline-code/);
+  assert.match(html, /md-fence/);
+  assert.match(html, /md-quote-body/);
+  assert.match(html, /md-list-body/);
   assert.match(html, /plain \*\*not bold\*\*/);
   assert.doesNotMatch(html, /<script/i);
 });
