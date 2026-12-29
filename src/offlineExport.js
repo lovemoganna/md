@@ -23,6 +23,57 @@ async function embedCssUrls(css, getAsset) {
   return css.replace(cssUrl, () => replacements[index++]);
 }
 
+async function readImageBlob(path) {
+  const url = new URL(path, document.baseURI);
+  if (!['http:', 'https:', 'blob:', 'data:'].includes(url.protocol)) {
+    throw new Error('图片地址无法读取');
+  }
+  const response = await fetch(url, { signal: AbortSignal.timeout(12000) });
+  if (!response.ok) throw new Error(`资源读取失败（${response.status}）`);
+  const blob = await response.blob();
+  if (!blob.size || blob.type === 'text/html') throw new Error('资源地址没有返回可内嵌的文件');
+  return blob;
+}
+
+async function imageElementDataUrl(image) {
+  if (!image.naturalWidth || !image.naturalHeight) throw new Error('图片尚未显示');
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const context = canvas.getContext('2d');
+  context.drawImage(image, 0, 0);
+  const blob = await new Promise((resolve, reject) => {
+    canvas.toBlob((value) => (value ? resolve(value) : reject(new Error('图片编码失败'))), 'image/png');
+  });
+  return blobDataUrl(blob);
+}
+
+/** Put readable pictures into the copied article as data URLs, never blob addresses. */
+export async function embedClipboardImages(article) {
+  const failed = [];
+  await Promise.all([...article.querySelectorAll('img')].map(async (image) => {
+    const path = image.getAttribute('src') || image.currentSrc || '';
+    if (!path) return;
+    if (/^data:image\//i.test(path)) {
+      image.setAttribute('src', path);
+      return;
+    }
+    try {
+      image.setAttribute('src', await blobDataUrl(await readImageBlob(path)));
+    } catch {
+      try {
+        image.setAttribute('src', await imageElementDataUrl(image));
+      } catch {
+        failed.push(image.getAttribute('alt') || path);
+        if (/^(?:blob:|\.?\/?assets\/)/i.test(path)) image.removeAttribute('src');
+      }
+    }
+    image.removeAttribute('srcset');
+    image.removeAttribute('sizes');
+  }));
+  return failed;
+}
+
 export async function exportOfflineArticle(source, title, customCss) {
   const article = source.cloneNode(true);
   // Keep code controls and their container in the standalone reader.

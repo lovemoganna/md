@@ -1067,6 +1067,8 @@ function renderPreview() {
   if (result.frontMatterHidden && !state.frontMatterHidden) showToast('文首的 YAML 信息不会出现在文章里');
   state.frontMatterHidden = result.frontMatterHidden;
   applyArticleScale(style.articleScale);
+  const localRoot = dom.previewContent.querySelector('#wechat-article-root');
+  if (localRoot) resolveLocalImages(localRoot).catch((error) => console.error(error));
   schedulePagePreview();
   state.hasAuthorStyles = result.hasAuthorStyles;
   scheduleContrastCheck();
@@ -1219,7 +1221,6 @@ function buildPublishArticle({ nativeCode = false } = {}) {
 async function copyForWeChat({ nativeCode = false } = {}) {
   if (!(await finishArticle())) return;
   const publishArticle = buildPublishArticle({ nativeCode });
-  const fullHtml = publishArticle.outerHTML;
   if (nativeCode) {
     // Give plain-text clipboard readers the same row boundaries as WeChat.
     publishArticle.querySelectorAll('.code-snippet > code').forEach((row) => {
@@ -1235,6 +1236,26 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   mount.style.cssText = 'position: fixed; left: -99999px; top: 0; opacity: 0; pointer-events: none;';
   mount.appendChild(publishArticle);
   document.body.appendChild(mount);
+  showToast('正在把图片写入剪贴板…');
+  let failedImages = [];
+  try {
+    await Promise.all([...publishArticle.querySelectorAll('img')].map((image) => image.decode().catch(() => {})));
+    const { embedClipboardImages } = await import('./offlineExport.js');
+    failedImages = await embedClipboardImages(publishArticle);
+  } catch (error) {
+    console.error(error);
+    mount.remove();
+    showToast('图片无法写入剪贴板，请重试');
+    return;
+  }
+  if ([...publishArticle.querySelectorAll('img')].some((image) => /^blob:/i.test(image.getAttribute('src') || ''))) {
+    mount.remove();
+    showToast('图片仍是临时地址，没有复制。请重试');
+    return;
+  }
+  const missingNotes = [...publishArticle.querySelectorAll('.article-image-missing')].map((note) => note.textContent.replace(/^图片无法显示：/, '') || '未命名');
+  const unreadImages = [...new Set([...failedImages, ...missingNotes])];
+  const fullHtml = publishArticle.outerHTML;
   const plainText = publishArticle.innerText;
   let copied = false;
   if (navigator.clipboard && window.ClipboardItem) {
@@ -1250,7 +1271,9 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   }
   if (copied) {
     mount.remove();
-    showDeliveryToast('已复制排版，可粘贴到公众号后台');
+    showDeliveryToast(unreadImages.length
+      ? `已复制排版，但有 ${unreadImages.length} 张图片无法写入剪贴板：${unreadImages.join('、')}`
+      : '已复制排版，可粘贴到公众号后台');
     return;
   }
 
@@ -1286,7 +1309,9 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   }
 
   if (copied) {
-    showDeliveryToast('已复制排版，可粘贴到公众号后台');
+    showDeliveryToast(unreadImages.length
+      ? `已复制排版，但有 ${unreadImages.length} 张图片无法写入剪贴板：${unreadImages.join('、')}`
+      : '已复制排版，可粘贴到公众号后台');
   } else {
     showToast('复制失败，请重试');
   }
@@ -1639,7 +1664,7 @@ function bindEvents() {
     dom.modalContentNote.textContent = removedContentNote(state.removedTags);
     const privateImages = countPrivateImages(dom.previewContent);
     dom.modalImageNote.hidden = !privateImages;
-    dom.modalImageNote.textContent = `有 ${privateImages} 张图片不是公开网址，公众号可能无法读取。粘贴后请逐张核对，缺失的图片需要在公众号后台上传。`;
+    dom.modalImageNote.textContent = `有 ${privateImages} 张本地或临时图片。复制排版时会把能读取的图片一起写入剪贴板；读不到的图片会单独提示。`;
     const unreadable = unreadableAuthorText();
     const contrastHint = document.getElementById('modal-contrast-note');
     contrastHint.hidden = !unreadable;
@@ -2234,8 +2259,18 @@ function bindEvents() {
   dom.modalBtnCopyHtml.addEventListener('click', async () => {
     try {
       if (!(await finishArticle())) return;
-      await navigator.clipboard.writeText(buildPublishArticle().outerHTML);
-      showDeliveryToast('已复制全量内联 HTML 源码');
+      const article = buildPublishArticle();
+      const { embedClipboardImages } = await import('./offlineExport.js');
+      const failedImages = await embedClipboardImages(article);
+      if ([...article.querySelectorAll('img')].some((image) => /^blob:/i.test(image.getAttribute('src') || ''))) {
+        throw new Error('图片仍是临时地址');
+      }
+      const missingNotes = [...article.querySelectorAll('.article-image-missing')].map((note) => note.textContent.replace(/^图片无法显示：/, '') || '未命名');
+      const unreadImages = [...new Set([...failedImages, ...missingNotes])];
+      await navigator.clipboard.writeText(article.outerHTML);
+      showDeliveryToast(unreadImages.length
+        ? `已复制 HTML 源码，但有 ${unreadImages.length} 张图片无法写入：${unreadImages.join('、')}`
+        : '已复制全量内联 HTML 源码');
     } catch {
       showToast('复制失败');
     }
@@ -2849,9 +2884,14 @@ function bindPublishing() {
   document.getElementById('btn-page-break').addEventListener('click', togglePageBreak);
   dom.editorInput.addEventListener('paste', (event) => {
     const files = [...(event.clipboardData?.files || [])];
-    if (!files.some((file) => file.type.startsWith('image/'))) return;
+    const itemFiles = [...(event.clipboardData?.items || [])]
+      .filter((item) => item.kind === 'file' && item.type.startsWith('image/'))
+      .map((item) => item.getAsFile())
+      .filter(Boolean);
+    const images = (files.length ? files : itemFiles).filter((file) => file.type.startsWith('image/'));
+    if (!images.length) return;
     event.preventDefault();
-    importImages(files);
+    importImages(images);
   });
   document.getElementById('modal-btn-export-page').addEventListener('click', () => exportPages('current'));
   document.getElementById('modal-btn-export-pages').addEventListener('click', () => exportPages('all'));
