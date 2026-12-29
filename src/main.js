@@ -42,6 +42,7 @@ import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle }
 import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
 import { findNextIndex, replaceAllText } from './editorFind.js';
 import { bindEditorHighlight } from './editorHighlight.js';
+import { collectOutline, formatMarkdown, hasTocBlock, headingOffset, upsertToc } from './markdownFormat.js';
 import {
   LINKEDIN_CAPTION_LIMIT,
   WECHAT_DIGEST_LIMIT,
@@ -177,6 +178,8 @@ const dom = {
   tocListContainer: document.getElementById('toc-list-container'),
   tocCountBadge: document.getElementById('toc-count-badge'),
   btnNewDoc: document.getElementById('btn-new-doc'),
+  btnInsertToc: document.getElementById('btn-insert-toc'),
+  btnFormatMarkdown: document.getElementById('btn-format-markdown'),
 
   editorInput: document.getElementById('md-editor-input'),
   previewPane: document.getElementById('preview-pane'),
@@ -1088,18 +1091,76 @@ function renderDocList() {
 function renderTocList(toc) {
   if (!dom.tocListContainer) return;
   dom.tocCountBadge.textContent = String(toc.length);
+  if (dom.btnInsertToc) dom.btnInsertToc.textContent = hasTocBlock(state.markdown) ? '更新目录' : '插入目录';
   if (toc.length === 0) {
     dom.tocListContainer.innerHTML = `<p class="toc-empty">暂无标题结构</p>`;
     return;
   }
-  dom.tocListContainer.replaceChildren(...toc.map((item) => {
+  dom.tocListContainer.replaceChildren(...toc.map((item, index) => {
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `toc-item-btn toc-depth-${item.depth}`;
     button.dataset.tocId = item.id;
+    button.dataset.tocIndex = String(index);
+    button.title = '定位到正文标题';
     button.textContent = item.text;
     return button;
   }));
+}
+
+function revealEditorOffset(offset) {
+  const area = dom.editorInput;
+  const start = Math.max(0, Math.min(offset, area.value.length));
+  const lineEnd = area.value.indexOf('\n', start);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(start, lineEnd === -1 ? area.value.length : lineEnd);
+  const mirror = document.createElement('div');
+  const style = getComputedStyle(area);
+  mirror.setAttribute('aria-hidden', 'true');
+  mirror.style.cssText = [
+    'position:absolute',
+    'left:-9999px',
+    'top:0',
+    'visibility:hidden',
+    'white-space:pre-wrap',
+    'overflow-wrap:anywhere',
+    `width:${area.clientWidth}px`,
+    `box-sizing:${style.boxSizing}`,
+    `padding:${style.padding}`,
+    `border:${style.borderWidth} ${style.borderStyle} ${style.borderColor}`,
+    `font:${style.font}`,
+    `letter-spacing:${style.letterSpacing}`,
+    `line-height:${style.lineHeight}`,
+  ].join(';');
+  mirror.textContent = area.value.slice(0, start);
+  const marker = document.createElement('span');
+  marker.textContent = '\u200b';
+  mirror.append(marker);
+  document.body.append(mirror);
+  const top = marker.offsetTop;
+  mirror.remove();
+  area.scrollTop = Math.max(0, top - Math.round(area.clientHeight / 3));
+  editorHighlight.sync();
+}
+
+function collectHasHeading() {
+  return headingOffset(state.markdown, 0) >= 0;
+}
+
+function applyDocumentEdit(next) {
+  const area = dom.editorInput;
+  const { scrollTop, selectionStart } = area;
+  area.focus({ preventScroll: true });
+  area.select();
+  if (!document.execCommand('insertText', false, next)) {
+    area.value = next;
+    state.markdown = next;
+    editorHighlight.paint();
+    renderPreview();
+  }
+  const caret = Math.max(0, Math.min(selectionStart, area.value.length));
+  area.setSelectionRange(caret, caret);
+  area.scrollTop = scrollTop;
 }
 
 // ============================================================================
@@ -1924,11 +1985,40 @@ function bindEvents() {
     if (!btn) return;
     showCurrentProof();
     closeOverlay();
-    if (compactWorkspace.matches) setViewMode('preview');
+    if (compactWorkspace.matches) setViewMode('split');
+    const headings = collectOutline(state.markdown, { skipToc: false });
+    const index = Number(btn.dataset.tocIndex);
+    const matched = headings[index] && headings[index].text === btn.textContent ? index : headings.findIndex((item) => item.text === btn.textContent);
+    const offset = headingOffset(state.markdown, matched >= 0 ? matched : index);
+    if (offset >= 0) revealEditorOffset(offset);
     const headingEl = document.getElementById(btn.dataset.tocId);
     if (headingEl) {
       headingEl.scrollIntoView({ behavior: reducedMotion.matches ? 'instant' : 'smooth', block: 'start' });
     }
+  });
+
+  dom.btnInsertToc.addEventListener('click', () => {
+    const result = upsertToc(state.markdown);
+    if (!result.changed) {
+      showToast(collectHasHeading() ? '目录已是最新' : '正文里还没有可列入目录的标题');
+      return;
+    }
+    closeOverlay();
+    applyDocumentEdit(result.text);
+    const tocAt = result.text.indexOf('<!-- toc -->');
+    if (tocAt >= 0) revealEditorOffset(tocAt);
+    showToast(hasTocBlock(state.markdown) ? '已写入正文目录，可以撤销' : '已插入目录，可以撤销');
+  });
+
+  dom.btnFormatMarkdown.addEventListener('click', () => {
+    const formatted = formatMarkdown(state.markdown);
+    if (formatted === state.markdown) {
+      showToast('正文已经是整理后的排版');
+      return;
+    }
+    closeOverlay();
+    applyDocumentEdit(formatted);
+    showToast('已格式化正文，可以撤销');
   });
 
   dom.btnViewSplit.addEventListener('click', () => setViewMode('split'));
