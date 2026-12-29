@@ -98,6 +98,14 @@
 .sim-status-bar { padding: 6px 18px 2px; font-size: 12px; }
 .sim-nav-bar { padding: 8px 14px 10px; font-size: 14px; }
 .sim-back { font-weight: 500; }
+.sim-title {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  padding-inline: 8px;
+  text-align: center;
+  text-overflow: ellipsis;
+}
 .wechat-sim-footer {
   display: flex;
   align-items: center;
@@ -115,7 +123,8 @@
   justify-content: flex-end;
   gap: 8px;
 }
-:is(.sim-status-bar, .sim-nav-bar, .sim-engagement-btns) > * { flex-shrink: 0; white-space: nowrap; }
+:is(.sim-status-bar, .sim-nav-bar, .sim-engagement-btns) > * { white-space: nowrap; }
+:is(.sim-back, .sim-dots, .sim-status-bar > *, .sim-engagement-btns > *) { flex-shrink: 0; }
 
 /* WeChat dark mode. Article styles are inline, so the simulation needs !important. */
 .wechat-canvas-card.wechat-dark-sim {

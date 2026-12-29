@@ -40,6 +40,14 @@ import { sanitizeArticle, scopeCustomCss } from './articleSafety.js';
 import { decodeText } from './textDecoding.js';
 import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
 import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset } from './localImages.js';
+import {
+  WECHAT_DIGEST_LIMIT,
+  WECHAT_TITLE_LIMIT,
+  charCount,
+  publishCheck,
+  resolvePublishDigest,
+  resolvePublishTitle,
+} from './publishFields.js';
 import { pageFilename, renderPageImage } from './pageExport.js';
 import { zipStore } from './zipStore.js';
 
@@ -341,6 +349,79 @@ function recordEdit() {
   recordedStyle = style;
 }
 
+function stampDraft(draft) {
+  draft.updatedAt = Math.max(Date.now(), editTime(draft) + 1);
+}
+
+function activeDraft() {
+  return state.docs.find((doc) => doc.id === state.activeDocId);
+}
+
+function currentPublishFields() {
+  const draft = activeDraft();
+  const title = resolvePublishTitle(draft, state.lastToc);
+  return { draft, title, digest: resolvePublishDigest(draft, state.markdown, title) };
+}
+
+function fillPublishField(input, value) {
+  if (document.activeElement === input) return;
+  if (input.value !== value) input.value = value;
+}
+
+function publishSnapshot(doc) {
+  return JSON.stringify([doc?.title || '', Boolean(doc?.titleCustom), doc?.digest || '', Boolean(doc?.digestCustom)]);
+}
+
+function syncPublishFields() {
+  const titleInput = document.getElementById('input-publish-title');
+  const digestInput = document.getElementById('input-publish-digest');
+  if (!titleInput || !digestInput) return;
+  const { draft, title, digest } = currentPublishFields();
+  const titleValue = draft?.titleCustom ? (draft.title || '') : title;
+  const digestValue = draft?.digestCustom ? (draft.digest || '') : '';
+  fillPublishField(titleInput, titleValue);
+  if (document.activeElement !== digestInput) {
+    digestInput.value = digestValue;
+    digestInput.placeholder = digest && !draft?.digestCustom ? digest : '未单独填写时取正文开头';
+  }
+  const titleCount = document.getElementById('publish-title-count');
+  const digestCount = document.getElementById('publish-digest-count');
+  titleCount.textContent = `${charCount(title)}/${WECHAT_TITLE_LIMIT}`;
+  digestCount.textContent = `${charCount(digest)}/${WECHAT_DIGEST_LIMIT}`;
+  titleCount.toggleAttribute('data-over', charCount(title) > WECHAT_TITLE_LIMIT);
+  digestCount.toggleAttribute('data-over', charCount(digest) > WECHAT_DIGEST_LIMIT);
+  const check = publishCheck(title, digest);
+  const checkEl = document.getElementById('publish-check');
+  checkEl.textContent = check.text;
+  checkEl.toggleAttribute('data-warn', !check.ok);
+  const simTitle = document.querySelector('.sim-title');
+  if (simTitle) {
+    simTitle.textContent = title || '公众号文章';
+    simTitle.title = title || '公众号文章';
+  }
+}
+
+async function copyPublishText(text, ok) {
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text);
+      showToast(ok);
+      return;
+    }
+  } catch {
+    // Some browsers refuse the async clipboard; fall back to a selected field.
+  }
+  const area = document.createElement('textarea');
+  area.value = text;
+  area.setAttribute('readonly', '');
+  area.style.cssText = 'position:fixed;left:-9999px;top:0';
+  document.body.append(area);
+  area.select();
+  const copied = document.execCommand('copy');
+  area.remove();
+  showToast(copied ? ok : '复制失败，请手动选中文字');
+}
+
 /** Swap in text saved by another tab and keep the caret beside the same words. */
 function replaceEditorText(text) {
   const input = dom.editorInput;
@@ -376,6 +457,7 @@ function replaceEditorText(text) {
  */
 function syncStoredDocs() {
   recordEdit();
+  const localPublish = publishSnapshot(state.docs.find((doc) => doc.id === state.activeDocId));
   const deletions = docStore.deletions();
   const stored = docStore.readChanges().map((doc) => withStyle(doc, state.defaultStyle));
   if (!stored.length && !deletions.some(({ id }) => state.docs.some((doc) => doc.id === id))) return {};
@@ -394,7 +476,7 @@ function syncStoredDocs() {
     docStore.unmarkDeleted(open.id);
     showToast('这篇文稿在另一个标签页被删除过，这里有更新的改动，已保留');
   }
-  if (open.content === state.markdown && JSON.stringify(open.style) === recordedStyle) return { ahead };
+  if (open.content === state.markdown && JSON.stringify(open.style) === recordedStyle && publishSnapshot(open) === localPublish) return { ahead };
   const unsaved = 'saveError' in document.getElementById('doc-save-status').dataset;
   if (unsaved && open.content !== state.markdown) {
     const copy = { ...open, id: `doc-${Date.now()}`, title: `${open.title}（未保存的版本）`, content: state.markdown, style: state.style, updatedAt: Date.now() };
@@ -1092,12 +1174,12 @@ function renderPreview() {
 
   dom.docStatsPill.textContent = result.wordCount ? `${result.wordCount} 字 · 约 ${result.readingMinutes} 分钟阅读` : '0 字';
   const activeDoc = state.docs.find((doc) => doc.id === state.activeDocId);
-  const heading = state.lastToc.find((item) => item.depth === 1) || state.lastToc[0];
-  if (activeDoc && heading?.text) activeDoc.title = heading.text;
-  const activeTitle = activeDoc?.title || '未命名文稿';
+  if (activeDoc && !activeDoc.titleCustom) activeDoc.title = resolvePublishTitle(activeDoc, state.lastToc);
+  const activeTitle = resolvePublishTitle(activeDoc, state.lastToc);
   const titleLabel = document.getElementById('active-doc-title');
   titleLabel.textContent = activeTitle;
   titleLabel.title = activeTitle;
+  syncPublishFields();
   persistState();
   renderDocList();
   schedulePagePreview();
@@ -1506,6 +1588,35 @@ function bindEvents() {
   dom.editorInput.addEventListener('input', () => {
     state.markdown = dom.editorInput.value;
     scheduleRender();
+  });
+
+  const titleInput = document.getElementById('input-publish-title');
+  const digestInput = document.getElementById('input-publish-digest');
+  titleInput.addEventListener('input', () => {
+    const draft = activeDraft();
+    if (!draft) return;
+    const value = titleInput.value.replace(/[\r\n]+/g, ' ');
+    if (titleInput.value !== value) titleInput.value = value;
+    draft.title = value.replace(/\s+/g, ' ').trim();
+    draft.titleCustom = Boolean(draft.title);
+    stampDraft(draft);
+    renderPreview();
+  });
+  digestInput.addEventListener('input', () => {
+    const draft = activeDraft();
+    if (!draft) return;
+    const value = digestInput.value.replace(/[\r\n]+/g, ' ');
+    if (digestInput.value !== value) digestInput.value = value;
+    draft.digest = value.replace(/\s+/g, ' ').trim();
+    draft.digestCustom = Boolean(draft.digest);
+    stampDraft(draft);
+    renderPreview();
+  });
+  document.getElementById('btn-copy-publish-title').addEventListener('click', () => {
+    copyPublishText(currentPublishFields().title, '已复制发布标题');
+  });
+  document.getElementById('btn-copy-publish-digest').addEventListener('click', () => {
+    copyPublishText(currentPublishFields().digest, '已复制摘要');
   });
 
   // Keep Tab available for keyboard navigation.

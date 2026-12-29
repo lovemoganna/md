@@ -96,6 +96,20 @@
       <section id="editor-pane" class="editor-pane" aria-label="Markdown 编辑器">
         <div class="pane-head"><h2 id="active-doc-title" class="pane-title"></h2><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
         <input type="file" id="file-import-input" accept=".md,.markdown,.txt,.org" hidden />
+        <div class="publish-fields" aria-label="发布信息">
+          <div class="publish-field">
+            <label for="input-publish-title">标题</label>
+            <input type="text" id="input-publish-title" maxlength="200" autocomplete="off" spellcheck="false" placeholder="未单独填写时跟随正文标题" />
+            <span id="publish-title-count" class="publish-count">0/64</span>
+            <button type="button" id="btn-copy-publish-title" class="text-link-btn" aria-label="复制标题">复制</button>
+          </div>
+          <div class="publish-field publish-field-digest">
+            <label for="input-publish-digest">摘要</label>
+            <textarea id="input-publish-digest" rows="2" maxlength="200" spellcheck="false" placeholder="未单独填写时取正文开头"></textarea>
+            <span id="publish-digest-count" class="publish-count">0/120</span>
+            <button type="button" id="btn-copy-publish-digest" class="text-link-btn" aria-label="复制摘要">复制</button>
+          </div>
+        </div>
         <div class="editor-toolbar" role="group" aria-label="Markdown 写作工具">
           <div class="toolbar-left">
             <button type="button" data-md="bold" class="md-tool-btn" aria-label="加粗" title="加粗"><strong>B</strong></button>
@@ -161,6 +175,7 @@
             </div>
           </div>
         </div>
+        <p id="publish-check" class="publish-check" role="status">发布核对：标题与摘要</p>
         <div id="proof-info" class="proof-info" hidden>
           <span id="proof-version" role="status">当前校样</span>
           <span id="proof-type"></span>
