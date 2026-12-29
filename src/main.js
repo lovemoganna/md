@@ -41,6 +41,7 @@ import { decodeText } from './textDecoding.js';
 import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
 import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
 import { findNextIndex, replaceAllText } from './editorFind.js';
+import { bindEditorHighlight } from './editorHighlight.js';
 import {
   LINKEDIN_CAPTION_LIMIT,
   WECHAT_DIGEST_LIMIT,
@@ -308,6 +309,10 @@ const dom = {
 };
 
 const iconMarkup = (name) => `<svg class="icon" aria-hidden="true"><use href="#icon-${name}"/></svg>`;
+const editorHighlight = bindEditorHighlight(
+  dom.editorInput,
+  document.getElementById('md-editor-highlight'),
+);
 
 // An open dialog is in the top layer and would cover the message. The live region
 // moves only when it has to, because screen readers may miss one that was just inserted.
@@ -592,6 +597,7 @@ function replaceEditorText(text) {
   input.value = text;
   input.setSelectionRange(move(selectionStart), move(selectionEnd));
   input.scrollTop = scrollTop;
+  editorHighlight.paint();
 }
 
 /**
@@ -1270,6 +1276,7 @@ const removedContentNote = (tags) => `出于安全，文稿里的部分 ${tags.m
 
 function renderPreview() {
   clearRenderTimer();
+  editorHighlight.paint();
   const started = performance.now();
   const style = state.beforeProof ? state.proofBaseline : state.style;
   const markdown = state.specimenActive ? COMPONENT_SPECIMENS[state.activeComponent] : state.markdown;
@@ -1734,6 +1741,7 @@ function bindEvents() {
   // Markdown editor live typing
   dom.editorInput.addEventListener('input', () => {
     state.markdown = dom.editorInput.value;
+    editorHighlight.paint();
     scheduleRender();
   });
 
@@ -1852,6 +1860,7 @@ function bindEvents() {
 
   // Synchronized scroll between editor and preview
   dom.editorInput.addEventListener('scroll', () => {
+    editorHighlight.sync();
     const ratio =
       dom.editorInput.scrollTop /
       Math.max(1, dom.editorInput.scrollHeight - dom.editorInput.clientHeight);
@@ -2545,6 +2554,7 @@ function bindEvents() {
     if (!document.execCommand('insertText', false, spaced)) {
       dom.editorInput.value = spaced;
       state.markdown = spaced;
+      editorHighlight.paint();
       renderPreview();
     }
     dom.editorInput.setSelectionRange(caret, caret);
@@ -2653,6 +2663,7 @@ function activateDraft(draft) {
   if (state.viewMode === 'style') state.proofBaseline = structuredClone(state.style);
   dom.editorInput.value = state.markdown;
   dom.editorInput.scrollTop = 0;
+  editorHighlight.paint();
   dom.previewScroll.scrollTop = 0;
   syncStylePanelUI();
   renderPreview();
