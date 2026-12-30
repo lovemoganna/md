@@ -55,6 +55,7 @@ import {
   resolvePublishTitle,
 } from './publishFields.js';
 import { pageFilename, renderPageImage } from './pageExport.js';
+import { pdfFromPageImages } from './pagePdf.js';
 import { zipStore } from './zipStore.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
@@ -3264,6 +3265,22 @@ async function exportPages(mode) {
   showToast(notes[0] || `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`);
 }
 
+async function exportPdf() {
+  const pages = await readyPages();
+  if (!pages?.length) return;
+  showToast('正在导出 PDF…');
+  const images = [];
+  const notes = [];
+  for (let i = 0; i < pages.length; i++) {
+    const rendered = await renderPageImage(pages[i], { ...pageConfig, format: 'jpeg' });
+    if (rendered.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
+    if (rendered.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
+    images.push(rendered.blob);
+  }
+  downloadBlob(await pdfFromPageImages(images, pageConfig), documentFilename('pdf'), 'application/pdf');
+  showToast(notes[0] || `已导出 ${pages.length} 页 PDF`);
+}
+
 async function exportMarkdownBundle() {
   const paths = [...new Set(referencedAssets(state.markdown))];
   const files = [{ name: 'article.md', data: new Blob([state.markdown], { type: 'text/markdown' }) }];
@@ -3327,6 +3344,7 @@ function bindPublishing() {
   document.getElementById('modal-btn-export-page').addEventListener('click', () => exportPages('current'));
   document.getElementById('modal-btn-export-pages').addEventListener('click', () => exportPages('all'));
   document.getElementById('modal-btn-export-pages-zip').addEventListener('click', () => exportPages('zip'));
+  document.getElementById('modal-btn-export-pages-pdf').addEventListener('click', exportPdf);
   document.getElementById('modal-btn-export-assets').addEventListener('click', exportMarkdownBundle);
 }
 
