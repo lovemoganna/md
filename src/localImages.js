@@ -80,6 +80,8 @@ export async function assetUrl(path) {
   if (urls.has(path)) return urls.get(path);
   const record = await readAsset(path);
   if (!record) return '';
+  // Another caller may have finished the same lookup meanwhile.
+  if (urls.has(path)) return urls.get(path);
   const url = URL.createObjectURL(record.blob);
   urls.set(path, url);
   return url;
@@ -107,7 +109,8 @@ export async function resolveLocalImages(root) {
       image.replaceWith(missingNote(image.ownerDocument, image.getAttribute('alt'), ref));
       continue;
     }
-    image.src = url;
+    // Assigning src again would cancel a decode that is already waiting.
+    if (image.getAttribute('src') !== url) image.src = url;
   }
   return missing;
 }
@@ -121,10 +124,24 @@ function missingNote(document, alt, path) {
 }
 
 export async function waitForImages(root) {
-  await Promise.all([...root.querySelectorAll('img')].map((image) => image.decode().catch(() => {
+  await Promise.all([...root.querySelectorAll('img')].map(async (image) => {
+    if (image.getAttribute('loading') === 'lazy') image.setAttribute('loading', 'eager');
+    try {
+      await image.decode();
+      return;
+    } catch {
+      // A refused decode does not always mean a broken picture.
+    }
+    if (!image.complete) {
+      await new Promise((resolve) => {
+        image.addEventListener('load', resolve, { once: true });
+        image.addEventListener('error', resolve, { once: true });
+      });
+    }
+    if (image.naturalWidth) return;
     const note = missingNote(image.ownerDocument, image.getAttribute('alt'), image.getAttribute('src'));
     image.replaceWith(note);
-  })));
+  }));
 }
 
 export function referencedAssets(markdown) {

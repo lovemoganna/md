@@ -34,7 +34,11 @@ const VIEWPORTS = [
   { width: 320, height: 640, touch: true },
   { width: 667, height: 375, touch: true },
   { width: 568, height: 320, touch: true },
+  // More phones, checked in the states where the style panel shares the screen with the article.
+  ...[[360, 800], [375, 667], [414, 600], [430, 932], [480, 640], [320, 568], [600, 700]]
+    .map(([width, height]) => ({ width, height, touch: true, layoutOnly: true })),
 ];
+const LAYOUT_STATES = ['preview', 'preview-pages', 'style-basic', 'style-compare', 'style-pages', 'component-heading', 'component-specimen'];
 
 const click = (id) => `document.getElementById('${id}').click();`;
 const type = (text) => `(() => { const input = document.getElementById('md-editor-input'); input.value = ${JSON.stringify(text)}; input.dispatchEvent(new Event('input')); })();`;
@@ -51,6 +55,8 @@ const STATES = {
   'write-find': `document.getElementById('editor-find').hidden = false;`,
   'write-save-error': `Storage.prototype.setItem = () => { throw new Error('full'); }; ${type('# 保存失败')}`,
   preview: click('btn-view-preview'),
+  'preview-pages': `${click('btn-view-preview')} ${click('btn-preview-pages')}`,
+  'style-pages': `${click('btn-preview-pages')} ${styleTab('basic')}`,
   'preview-phone-dark': `${click('btn-view-preview')} ${click('btn-sim-chrome')} ${click('btn-sim-dark')}`,
   library: click('btn-toggle-sidebar'),
   'library-long-title': `${type(LONG_TITLE)} ${click('btn-toggle-sidebar')}`,
@@ -77,6 +83,7 @@ const expected = (state) => {
   if (state.startsWith('component-')) return `#component-${state === 'component-specimen' ? 'quote' : state.slice(10)}`;
   return {
     'write-insert-menu': '.editor-more-options', 'write-find': '#editor-find', 'write-save-error': '[data-save-error]',
+    'preview-pages': '#page-preview-stage .article-page', 'style-pages': '.mode-style #page-preview-stage .article-page',
     'style-basic': '#ctrl-theme-gallery', 'style-compare': '#btn-compare-style[aria-pressed="true"]',
     'style-brand': '#input-footer-cta', 'style-advanced': '#custom-css-input',
     'style-light-color': '#color-contrast-hint', 'style-css-contrast': '#css-contrast-hint', 'export-contrast': '#modal-contrast-note',
@@ -93,17 +100,19 @@ function measure({ touch }) {
   };
   const report = (check, element, detail) => issues.push({ check, target: typeof element === 'string' ? element : name(element), detail });
   const article = document.getElementById('wechat-preview-content');
+  const pages = document.getElementById('page-preview-stage');
   const dialog = document.querySelector('dialog[open]');
   const root = dialog || document.body;
   const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-    && !element.closest('.sr-only, [inert]') && !article.contains(element);
-  if (document.getElementById('preview-pane').checkVisibility() && ![...article.children].some((child) => child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && child.getBoundingClientRect().height > 20)) {
+    && !element.closest('.sr-only, [inert]') && !article.contains(element) && !pages.contains(element);
+  if (document.getElementById('preview-pane').checkVisibility() && ![...article.children, ...pages.children].some((child) => child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && child.getBoundingClientRect().height > 20)) {
     report('no-article', article, 'the preview shows nothing');
   }
   // Style changes are judged by the article, so the panel must leave part of it in view.
   if (!dialog && document.getElementById('style-drawer').checkVisibility({ visibilityProperty: true })) {
     const canvas = document.getElementById('preview-scroll-container').getBoundingClientRect();
-    const card = document.getElementById('wechat-canvas-card');
+    const paper = document.getElementById('wechat-canvas-card');
+    const card = paper.hidden ? pages : paper;
     let inView = 0;
     for (let y = canvas.top; y < canvas.bottom; y += 4) if (card.contains(document.elementFromPoint(canvas.left + canvas.width / 2, y))) inView += 4;
     if (inView < 60) report('article-covered', article, `${inView}px in view < 60`);
@@ -302,10 +311,10 @@ if (shots) mkdirSync(shots, { recursive: true });
 const server = option('url') ? null : await preview({ preview: { port: 0, host: '127.0.0.1' }, logLevel: 'silent' });
 const url = option('url') || `http://127.0.0.1:${server.httpServer.address().port}/`;
 const screens = VIEWPORTS.filter(({ width }) => !widths || widths.includes(width))
-  .flatMap((viewport) => Object.entries(STATES).filter(([key]) => !only || only.includes(key)).map(([state, setup]) => ({ viewport, state, setup })));
+  .flatMap((viewport) => Object.entries(STATES).filter(([key]) => (!only || only.includes(key)) && (!viewport.layoutOnly || LAYOUT_STATES.includes(key))).map(([state, setup]) => ({ viewport, state, setup })));
 const ARTICLE_WIDTHS = [1440, 768, 390, 320];
 const articleScreens = !only || only.includes('article')
-  ? VIEWPORTS.filter(({ width }) => (widths ? widths.includes(width) : ARTICLE_WIDTHS.includes(width)))
+  ? VIEWPORTS.filter(({ width, layoutOnly }) => !layoutOnly && (widths ? widths.includes(width) : ARTICLE_WIDTHS.includes(width)))
   : [];
 const missing = [...(only || []).filter((key) => !(key in STATES) && key !== 'article'), ...(widths || []).filter((value) => !VIEWPORTS.some(({ width }) => width === value))];
 if (missing.length) throw new Error(`Unknown state or width: ${missing.join(', ')}`);
@@ -329,12 +338,12 @@ async function auditScreens() {
     const issues = await page.run(`(${measure})(${JSON.stringify(viewport)})`);
 
     await page.run(axe);
-    const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
+    const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content'], ['#page-preview-stage']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
       .then(({ violations }) => violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, any }) => ({ target: target.join(' '), detail: any[0]?.message.slice(0, 150) || '' })) })))`);
     for (const { id, nodes } of violations) for (const { target, detail } of nodes) issues.push({ check: `axe:${id}`, target, detail });
     if (shots) {
       const { data } = await page.call('Page.captureScreenshot', { format: 'png' });
-      writeFileSync(join(shots, `${state}-${viewport.width}.png`), Buffer.from(data, 'base64'));
+      writeFileSync(join(shots, `${state}-${viewport.width}x${viewport.height}.png`), Buffer.from(data, 'base64'));
     }
 
     if (!viewport.touch) {
@@ -354,7 +363,7 @@ async function auditScreens() {
       }
     }
     for (const error of page.errors) issues.push({ check: 'script-error', target: 'page', detail: error.split('\n')[0] });
-    for (const issue of issues) record(issue, `${state}@${viewport.width}`);
+    for (const issue of issues) record(issue, `${state}@${viewport.width}x${viewport.height}`);
     checked += 1;
     await page.close();
   }

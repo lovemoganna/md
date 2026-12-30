@@ -1,7 +1,9 @@
-import { pagePixels } from './articlePages.js';
+import { pageOverflow, pagePixels, settleImages } from './articlePages.js';
 import { collectPageText } from './pagePdf.js';
 
 const LINKEDIN_BYTES = 5 * 1024 * 1024;
+// Rounding and late font swaps may add a few pixels; the margin is at least 24px.
+const OVERFLOW_TOLERANCE = 8;
 
 function canvasBlob(canvas, type, quality) {
   return new Promise((resolve, reject) => {
@@ -37,6 +39,11 @@ export async function renderPageImage(page, config) {
   mount.append(drawn);
   document.body.append(mount);
   try {
+    // Both the check below and the text layer need the final layout.
+    await settleImages(drawn);
+    if (pageOverflow(drawn, config) > OVERFLOW_TOLERANCE) {
+      throw new Error(`第 ${page.dataset.page || 1} 页内容超出页面，已停止导出以免内容被截断`);
+    }
     const texts = collectPageText(drawn);
     const canvas = await drawPage(drawn, config.background, pixels);
     if (canvas.width !== pixels.width || canvas.height !== pixels.height) {

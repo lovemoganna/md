@@ -38,7 +38,7 @@ import { preparePosterFonts } from './posterFonts.js';
 import { createDocStore, editTime, mergeDrafts } from './docStore.js';
 import { sanitizeArticle, scopeCustomCss, scopePageCss } from './articleSafety.js';
 import { decodeText } from './textDecoding.js';
-import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
+import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateLoadedArticle } from './articlePages.js';
 import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
 import { findNextIndex, replaceAllText } from './editorFind.js';
 import { bindEditorHighlight } from './editorHighlight.js';
@@ -1619,6 +1619,19 @@ async function copyForWeChat({ nativeCode = false } = {}) {
 // Export High-Resolution Long Image Poster (.png)
 // ============================================================================
 
+// In page mode the paper is hidden and has no measured width.
+function posterWidth() {
+  if (dom.canvasCard.offsetWidth) return dom.canvasCard.offsetWidth;
+  updatePreviewZoom();
+  return parseFloat(dom.zoomStage.style.getPropertyValue('--canvas-width')) || canvasWidths[state.deviceWidth] || canvasWidths.mobile;
+}
+
+function hasPngSize(header) {
+  if (header.byteLength < 24) return false;
+  const view = new DataView(header);
+  return view.getUint32(0) === 0x89504e47 && view.getUint32(16) > 0 && view.getUint32(20) > 0;
+}
+
 async function exportLongImagePoster() {
   if (dom.modalBtnExportPoster.disabled) return;
   dom.modalBtnExportPoster.disabled = true;
@@ -1631,12 +1644,14 @@ async function exportLongImagePoster() {
     if (!(await finishArticle())) return;
     const filename = documentFilename('png', ' · 预览');
     const poster = dom.canvasCard.cloneNode(true);
+    poster.hidden = false;
     const backgroundColor = state.simDark ? '#191919' : '#FFFFFF';
     poster.querySelectorAll('[data-wechat-strip="true"]').forEach((element) => element.remove());
     poster.querySelectorAll('details').forEach((block) => block.setAttribute('open', ''));
-    mount.style.width = `${dom.canvasCard.offsetWidth}px`;
+    mount.style.width = `${posterWidth()}px`;
     mount.appendChild(poster);
     document.body.appendChild(mount);
+    if (!poster.offsetWidth || !poster.offsetHeight) throw new Error('Empty poster');
     const { domToBlob } = await import('modern-screenshot');
     await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 4000))]);
     const fontCss = await preparePosterFonts(poster);
@@ -1688,7 +1703,7 @@ async function exportLongImagePoster() {
       font: fontCss ? { cssText: fontCss } : false,
       features: { copyScrollbar: false },
     });
-    if (!png?.size) throw new Error('Empty image');
+    if (!png?.size || !hasPngSize(await png.slice(0, 24).arrayBuffer())) throw new Error('Empty image');
     downloadBlob(png, filename, 'image/png');
     showDeliveryToast('预览长图已生成');
   } catch (err) {
@@ -3116,6 +3131,19 @@ function schedulePagePreview() {
   pageTimer = setTimeout(() => { refreshPages().catch((error) => console.error(error)); }, 40);
 }
 
+// scrollIntoView would also shift the clipped panes around the canvas.
+function revealPage(index) {
+  const frame = document.getElementById('page-preview-stage').children[index];
+  if (!frame) return;
+  const scroller = dom.previewScroll;
+  const view = scroller.getBoundingClientRect();
+  const box = frame.getBoundingClientRect();
+  if (box.top >= view.top && box.bottom <= view.bottom) return;
+  if (box.top < view.top && box.bottom > view.bottom) return;
+  const tall = box.height > view.height;
+  scroller.scrollTop += (box.top < view.top) !== tall ? box.top - view.top : box.bottom - view.bottom;
+}
+
 async function refreshPages() {
   const job = ++pageJob;
   const article = dom.previewContent.querySelector('#wechat-article-root');
@@ -3140,7 +3168,8 @@ async function refreshPages() {
     dom.customCssTag.after(pageCssTag);
   }
   if (pageCssTag.textContent !== pageCss) pageCssTag.textContent = pageCss;
-  const result = paginateArticle(article, pageConfig, { dark: Boolean(state.simDark), customCss: Boolean(pageCss) });
+  const result = await paginateLoadedArticle(article, pageConfig, { dark: Boolean(state.simDark), customCss: Boolean(pageCss) });
+  if (job !== pageJob || !pageMode) return;
   pageNodes = result.pages;
   pageIndex = Math.min(pageIndex, pageNodes.length - 1);
   const stage = document.getElementById('page-preview-stage');
@@ -3162,7 +3191,7 @@ async function refreshPages() {
   const many = pageConfig.preset === 'linkedin' && pageNodes.length > 20;
   note.hidden = !many;
   note.textContent = many ? `共 ${pageNodes.length} 页。普通 LinkedIn 多图帖最多 20 张，导出不会截断。` : '';
-  stage.children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+  revealPage(pageIndex);
   stage.querySelectorAll('.article-page').forEach((page, index) => { page.dataset.previewIndex = String(index); });
 }
 
@@ -3345,12 +3374,12 @@ function bindPublishing() {
   document.getElementById('btn-page-prev').addEventListener('click', () => {
     pageIndex = Math.max(0, pageIndex - 1);
     document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
-    document.getElementById('page-preview-stage').children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+    revealPage(pageIndex);
   });
   document.getElementById('btn-page-next').addEventListener('click', () => {
     pageIndex = Math.min(pageNodes.length - 1, pageIndex + 1);
     document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
-    document.getElementById('page-preview-stage').children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+    revealPage(pageIndex);
   });
   document.getElementById('btn-page-config').addEventListener('click', () => {
     fillPageConfigForm();

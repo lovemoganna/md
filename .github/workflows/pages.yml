@@ -22,7 +22,10 @@ jobs:
           node-version: '24'
           cache: npm
       - run: npm ci
+      # GitHub's Ubuntu runners include Chrome and Firefox.
       - run: npm test
+        env:
+          PAGE_LAYOUT_TEST: '1'
       - run: npm run build
       - uses: actions/upload-pages-artifact@v4
         with:

@@ -570,12 +570,87 @@ function pageShell(article, config, dark, index, total) {
   return { page, body };
 }
 
+/** Height available to content on one page. */
+export function pageContentHeight(config) {
+  return config.height - config.margin * 2 - (config.pageNumbers ? 28 : 0);
+}
+
 /**
- * Lay the article out in the same page shell that is previewed and exported,
- * and cut it into pages. Manual breaks always start a new page. The result is
- * stable for the same article, fonts and configuration.
+ * A freshly cloned image often has no size until the browser has loaded it
+ * again, even when the original is on screen. Wait for every image in `root`.
  */
-export function paginateArticle(article, rawConfig, { dark = false, customCss = false } = {}) {
+export async function settleImages(root) {
+  await Promise.all([...root.querySelectorAll('img')].map(async (image) => {
+    if (!image.getAttribute('src') && !image.getAttribute('srcset')) return;
+    if (image.getAttribute('loading') === 'lazy') image.setAttribute('loading', 'eager');
+    try {
+      await image.decode();
+    } catch {
+      // Decoding can be refused for an image that is still on its way or
+      // that lays out anyway. Firefox starts the request a moment later.
+      if (!image.naturalWidth) await new Promise((resolve) => setTimeout(resolve));
+      if (!image.complete) {
+        await new Promise((resolve) => {
+          image.addEventListener('load', resolve, { once: true });
+          image.addEventListener('error', resolve, { once: true });
+        });
+      }
+    }
+  }));
+}
+
+/** How far the content of a mounted page runs past the room it was given. */
+export function pageOverflow(page, config) {
+  return page.firstElementChild.getBoundingClientRect().height - pageContentHeight(config);
+}
+
+const IMAGE_KEY = 'data-page-image';
+const keyedImages = (root) => [...root.querySelectorAll(`img[${IMAGE_KEY}]`)];
+
+/**
+ * Splitting clones content. Put the images that are already loaded in place
+ * of those clones, so that every measurement sees their real size.
+ */
+function keepLoadedImages(column) {
+  const loaded = new Map();
+  [...column.querySelectorAll('img')].forEach((image, index) => {
+    image.setAttribute(IMAGE_KEY, String(index));
+    loaded.set(String(index), image);
+  });
+  const swap = (from, to) => {
+    const mark = from.ownerDocument.createComment('');
+    from.replaceWith(mark);
+    to.replaceWith(from);
+    mark.replaceWith(to);
+  };
+  return {
+    /** Move loaded images into `part`; the returned function moves them back. */
+    lend(part) {
+      const moves = keyedImages(part).flatMap((copy) => {
+        const image = loaded.get(copy.getAttribute(IMAGE_KEY));
+        if (!image) return [];
+        swap(copy, image);
+        return [[copy, image]];
+      });
+      return () => moves.forEach(([copy, image]) => swap(image, copy));
+    },
+    keep({ head, tail }) {
+      this.lend(tail);
+      for (const copy of keyedImages(head)) {
+        const key = copy.getAttribute(IMAGE_KEY);
+        const image = loaded.get(key);
+        if (!image) continue;
+        // A repeated table head keeps its clone: the head is not measured again.
+        if (!tail.contains(image)) swap(copy, image);
+      }
+    },
+    clean(root) {
+      keyedImages(root).forEach((image) => image.removeAttribute(IMAGE_KEY));
+    },
+  };
+}
+
+function prepare(article, rawConfig, { dark = false, customCss = false } = {}) {
   const config = normalizePageConfig(rawConfig);
   const doc = article.ownerDocument;
   const source = article.cloneNode(true);
@@ -587,13 +662,39 @@ export function paginateArticle(article, rawConfig, { dark = false, customCss = 
   host.setAttribute('aria-hidden', 'true');
   host.style.cssText = `position:fixed;left:-12000px;top:0;width:${config.width}px;pointer-events:none;`;
   const { page, body: column } = pageShell(source, config, dark, 1, 1);
+  column.append(...source.childNodes);
   host.append(page);
   doc.body.append(host);
+  return { config, dark, source, host, column };
+}
 
-  const limit = config.height - config.margin * 2 - (config.pageNumbers ? 28 : 0);
-  const pages = [];
+/**
+ * Lay the article out in the same page shell that is previewed and exported,
+ * and cut it into pages. Manual breaks always start a new page. The result is
+ * stable for the same article, fonts and configuration.
+ * Articles with images need `paginateLoadedArticle`.
+ */
+export function paginateArticle(article, rawConfig, options) {
+  return layOut(prepare(article, rawConfig, options));
+}
+
+/** The same, after the images that will be measured have their size. */
+export async function paginateLoadedArticle(article, rawConfig, options) {
+  const stage = prepare(article, rawConfig, options);
   try {
-    column.append(...source.childNodes);
+    await settleImages(stage.column);
+  } catch (error) {
+    stage.host.remove();
+    throw error;
+  }
+  return layOut(stage);
+}
+
+function layOut({ config, dark, source, host, column }) {
+  const limit = pageContentHeight(config);
+  const pages = [];
+  const images = keepLoadedImages(column);
+  try {
     const queue = flowBlocks(column);
     fitWidth(column);
     // An image inside a quote or list must leave room to cut around it.
@@ -625,9 +726,14 @@ export function paginateArticle(article, rawConfig, { dark = false, customCss = 
         const parts = splitNode(node, bottom, minimum);
         if (!parts) return null;
         node.replaceWith(parts.head);
+        const giveBack = images.lend(parts.head);
         const over = used() - limit;
+        giveBack();
         parts.head.replaceWith(node);
-        if (over <= 0.5) return parts;
+        if (over <= 0.5) {
+          images.keep(parts);
+          return parts;
+        }
         bottom -= Math.max(over, 4) + 1;
       }
       return null;
@@ -689,6 +795,7 @@ export function paginateArticle(article, rawConfig, { dark = false, customCss = 
   const built = (pages.length ? pages : [[]]).map((nodes, index, all) => {
     const { page: sheet, body } = pageShell(source, config, dark, index + 1, all.length);
     body.append(...nodes);
+    images.clean(body);
     return sheet;
   });
   return { config, pages: built };
