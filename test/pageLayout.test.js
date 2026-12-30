@@ -77,6 +77,8 @@ async function otherSite() {
     hits.set(request.url, count);
     const headers = { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' };
     if (!request.url.startsWith('/closed/')) headers['access-control-allow-origin'] = '*';
+    // /hang/ never answers, /stall/ answers only the first time.
+    if (request.url.startsWith('/hang/') || (request.url.startsWith('/stall/') && count > 1)) return;
     if (request.url.startsWith('/once/') && count > 1) {
       response.writeHead(403, headers);
       response.end();

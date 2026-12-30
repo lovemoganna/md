@@ -102,21 +102,27 @@ export async function renderPageImage(page, config, { images = createExportImage
  * Render the pages that `choose` picks. When web fonts arrive midway and push
  * content off a page, the article is laid out again with those fonts.
  */
-export async function renderPages(pages, config, { choose = (all) => all, relayout, onRelayout } = {}) {
+export async function renderPages(pages, config, { choose = (all) => all, relayout, onRelayout, onStep = () => {} } = {}) {
   const images = createExportImages();
   for (let attempt = 0; ; attempt++) {
     const chosen = choose(pages);
     await images.preload(chosen);
+    onStep();
     const squeeze = !relayout || attempt >= RELAYOUTS;
     try {
       const rendered = [];
-      for (const page of chosen) rendered.push(await renderPageImage(page, config, { images, squeeze }));
+      for (const page of chosen) {
+        rendered.push(await renderPageImage(page, config, { images, squeeze }));
+        onStep();
+      }
       return rendered;
     } catch (error) {
       if (!error.lateFonts || squeeze) throw error;
+      onStep();
       onRelayout?.();
       await settleFonts();
       pages = await relayout();
+      onStep();
       if (!pages?.length) throw error;
     }
   }

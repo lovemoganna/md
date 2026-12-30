@@ -56,6 +56,7 @@ import {
   withBaseTitle,
 } from './publishFields.js';
 import { pageFilename, renderPages } from './pageExport.js';
+import { createExportLock } from './exportLock.js';
 import { createExportImages, missingImagesWarning } from './exportImages.js';
 import { pdfFromPageImages } from './pagePdf.js';
 import { zipStore } from './zipStore.js';
@@ -3358,27 +3359,25 @@ function warnMissingImages(done, missing) {
   return true;
 }
 
-let pageExporting = false;
+// One page export at a time, so a double click downloads once.
+const pageExports = createExportLock({
+  onBusy: () => showToast('正在导出，请稍候…'),
+  onStalled: () => showToast('导出长时间没有进展，已停止，请重试'),
+});
 
-/** One page export at a time, so a double click downloads once. */
-async function onceExporting(run) {
-  if (pageExporting) {
-    showToast('正在导出，请稍候…');
-    return;
-  }
-  pageExporting = true;
-  showExportWarning(null);
-  try {
-    await run();
-  } finally {
-    pageExporting = false;
-  }
+function onceExporting(run) {
+  flushRender();
+  return pageExports.run(exportWarningKey(), (job) => {
+    showExportWarning(null);
+    return run(job);
+  });
 }
 
-function drawPages(pages, config, choose) {
+function drawPages(pages, config, job, choose) {
   const draft = state.activeDocId;
   return renderPages(pages, config, {
     choose,
+    onStep: job.step,
     onRelayout: () => showToast('正在按新加载的字体重新分页…'),
     relayout: async () => (state.activeDocId === draft && pageMode ? layOutPages() : null),
   });
@@ -3388,14 +3387,15 @@ const missingIn = (rendered) => rendered.flatMap((page) => page.missing);
 const readableReason = (error) => (/[\u4e00-\u9fff]/.test(error?.message || '') ? error.message : '');
 
 function exportPages(mode) {
-  return onceExporting(async () => {
+  return onceExporting(async (job) => {
     try {
       const pages = await readyPages();
+      job.step();
       if (!pages?.length) return;
       const config = { ...pageConfig };
       let first = mode === 'current' ? pageIndex : 0;
       showToast('正在导出页面…');
-      const rendered = await drawPages(pages, config, (all) => {
+      const rendered = await drawPages(pages, config, job, (all) => {
         if (mode !== 'current') return all;
         first = Math.min(first, all.length - 1);
         return [all[first]];
@@ -3407,12 +3407,15 @@ function exportPages(mode) {
         if (page.overLimit) notes.push(`第 ${index} 页仍超过 5 MB，请改用标准清晰度或 PNG 以外的更低分辨率`);
         return { name: pageFilename(index, config.format), data: page.blob };
       });
-      if (mode === 'zip') downloadBlob(await zipStore(files), 'article-pages.zip', 'application/zip');
+      const zip = mode === 'zip' ? await zipStore(files) : null;
+      job.step();
+      if (zip) downloadBlob(zip, 'article-pages.zip', 'application/zip');
       else files.forEach((file) => downloadBlob(file.data, file.name, file.data.type));
       const pixels = pagePixels(config);
       const done = `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`;
       if (!warnMissingImages(done, missingIn(rendered))) showToast(notes[0] || done);
     } catch (error) {
+      if (!job.live) return;
       console.warn('Page export failed', error);
       const reason = readableReason(error);
       showToast(`${mode === 'zip' ? 'ZIP' : '图片'}导出失败${reason ? `（${reason}）` : ''}，请重试`);
@@ -3421,23 +3424,28 @@ function exportPages(mode) {
 }
 
 function exportPdf() {
-  return onceExporting(async () => {
+  return onceExporting(async (job) => {
     try {
       const pages = await readyPages();
+      job.step();
       if (!pages?.length) return;
       const config = { ...pageConfig };
       showToast('正在导出 PDF…');
-      const rendered = await drawPages(pages, { ...config, format: 'jpeg' });
+      const rendered = await drawPages(pages, { ...config, format: 'jpeg' }, job);
       const notes = [];
       const images = rendered.map((page, i) => {
         if (page.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${page.quality}`);
         if (page.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
         return { image: page.blob, texts: page.texts };
       });
-      downloadBlob(await pdfFromPageImages(images, config), documentFilename('pdf'), 'application/pdf');
+      // The font is large, and a slow download is still progress.
+      const pdf = await pdfFromPageImages(images, config, { onProgress: () => { if (job.live) job.step(); } });
+      job.step();
+      downloadBlob(pdf, documentFilename('pdf'), 'application/pdf');
       const done = `已导出 ${images.length} 页 PDF`;
       if (!warnMissingImages(done, missingIn(rendered))) showToast(notes[0] || done);
     } catch (error) {
+      if (!job.live) return;
       console.warn('PDF export failed', error);
       showToast(readableReason(error) || 'PDF 导出失败，请检查网络后重试');
     }
@@ -3461,7 +3469,7 @@ async function exportMarkdownBundle() {
 function bindPublishing() {
   // Pages laid out before a web font arrived no longer match it.
   document.fonts?.addEventListener('loadingdone', () => {
-    if (pageMode && !pageExporting) schedulePagePreview();
+    if (pageMode && !pageExports.busy) schedulePagePreview();
   });
   document.getElementById('btn-preview-flow').addEventListener('click', () => {
     pageMode = false;

@@ -3,6 +3,7 @@ import '/src/style.css';
 import '/src/preview.css';
 import { paginateArticle, paginateLoadedArticle, pageOverflow, normalizePageConfig } from '/src/articlePages.js';
 import { collectPageText } from '/src/pagePdf.js';
+import { waitLimits } from '/src/imageWait.js';
 import { holdLocalImages, resolveLocalImages, storeImage, waitForImages } from '/src/localImages.js';
 import { renderPageImage, renderPages } from '/src/pageExport.js';
 import { renderWeChatHtml, loadMathRenderer, loadCodeHighlighter } from '/src/wechatRenderer.js';
@@ -192,6 +193,51 @@ const checks = {
     return problems;
   },
 
+  async silentImages() {
+    const saved = { ...waitLimits };
+    waitLimits.image = 1500;
+    const problems = [];
+    const within = (work, label) => Promise.race([work, new Promise((_, reject) => setTimeout(() => reject(new Error(`${label} hung`)), 15000))]);
+    const named = (rendered) => rendered.flatMap((page) => page.missing).map((item) => item.alt).join();
+    try {
+      const md = `![silent](${site}/hang/a.svg)\n\n![open](${site}/open/b.svg)`;
+      const root = article(md);
+      document.body.append(root);
+      await within(Promise.all([waitForImages(root), waitForImages(root)]), 'waiting');
+      if (root.querySelectorAll('img').length !== 1 || !root.querySelector('.article-image-missing')) problems.push('the silent image was not given up');
+      const { pages } = await within(paginateLoadedArticle(root, config), 'layout');
+      root.remove();
+      if (named(await within(renderPages(pages, config), 'export')) !== 'silent') problems.push('the silent image was not reported');
+
+      // The same address is not waited for again right away.
+      const again = article(`![silent](${site}/hang/a.svg)`);
+      waitLimits.image = 60000;
+      await within(waitForImages(again), 'waiting again');
+      waitLimits.image = 1500;
+
+      // A good picture queued behind six silent ones still arrives.
+      const queued = article([...rep(6, (i) => `![q${i}](${site}/hang/q${i}.svg)`), `![queued](${site}/open/q.svg)`].join('\n\n'));
+      document.body.append(queued);
+      waitLimits.image = 3000;
+      await within(waitForImages(queued), 'queued waiting');
+      waitLimits.image = 1500;
+      if (!queued.querySelector('img[alt="queued"]')?.naturalWidth) problems.push('a picture queued behind silent ones was given up');
+      queued.remove();
+
+      const direct = (await within(paginateLoadedArticle(article(`![direct](${site}/hang/c.svg)`), config), 'direct layout')).pages;
+      if (named(await within(renderPages(direct, config), 'direct export')) !== 'direct') problems.push('an image silent during layout was not reported');
+
+      const later = article(`![later](${site}/stall/d.svg)`);
+      await loaded(later);
+      const [page] = paginate('text');
+      page.firstElementChild.append(...later.childNodes);
+      if (named(await within(renderPages([page], config), 'stalled export')) !== 'later') problems.push('a stalled read was not reported');
+    } finally {
+      Object.assign(waitLimits, saved);
+    }
+    return problems;
+  },
+
   async lateFonts() {
     const bytes = await (await fetch('/src/fonts/NotoSansSC-Regular.ttf')).arrayBuffer();
     const css = document.createElement('style');
@@ -234,11 +280,22 @@ const checks = {
   tallRows() {
     const lines = (prefix, n) => rep(n, (i) => `${mark(prefix, i)} 单元格内容`).join('<br>');
     const table = (prefix, n, column) => `# 表\n\n| 甲 | 乙 | 丙 |\n| --- | --- | --- |\n| 短 | 短 | 短 |\n| ${[0, 1, 2].map((c) => (c === column ? lines(prefix, n) : '短')).join(' | ')} |\n| 短 | 短 | 短 |`;
+    const first = paginate(table('R', 120, 1));
+    // How tall running text gets depends on the installed fonts, so add more
+    // until it is sure to need several pages.
+    let count = 400;
+    let prose;
+    for (;;) {
+      prose = paginate(`| 甲 | 乙 |\n| --- | --- |\n| ${rep(count, (i) => mark('X', i)).join(' 没有换行的说明 running text ')} | 短 |`);
+      if (prose.length >= 3 || count >= 6400 || prose.some((page) => page.querySelector('[data-page-scaled]'))) break;
+      count *= 2;
+    }
     return [
-      ...check(paginate(table('R', 120, 1)), 'R', 120),
+      ...(bodyText(first[0]).includes(mark('R', 1)) ? [] : ['a tall row left the first page empty']),
+      ...check(first, 'R', 120),
       ...check(paginate(table('U', 260, 0)), 'U', 260),
       ...check(paginate(table('V', 200, 2)), 'V', 200),
-      ...check(paginate(`| 甲 | 乙 |\n| --- | --- |\n| ${rep(400, (i) => mark('X', i)).join(' 没有换行的说明 ')} | 短 |`), 'X', 400),
+      ...check(prose, 'X', count),
     ];
   },
 

@@ -14,6 +14,28 @@ const FONT_URL = new URL('./fonts/NotoSansSC-Regular.ttf', import.meta.url);
 const SKIP_TEXT = '[data-wechat-strip], [data-code-line-number], .code-copy-btn, [aria-hidden="true"], svg, style, script, template, noscript';
 
 let fontBytesPromise;
+const fontWatchers = new Set();
+
+async function readWatched(response) {
+  if (!response.body?.getReader) return new Uint8Array(await response.arrayBuffer());
+  const reader = response.body.getReader();
+  const chunks = [];
+  let length = 0;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    chunks.push(value);
+    length += value.length;
+    fontWatchers.forEach((watcher) => watcher());
+  }
+  const bytes = new Uint8Array(length);
+  let at = 0;
+  for (const chunk of chunks) {
+    bytes.set(chunk, at);
+    at += chunk.length;
+  }
+  return bytes;
+}
 
 function concat(parts) {
   const size = parts.reduce((total, part) => total + part.length, 0);
@@ -102,7 +124,17 @@ function pdfUnits(value, unitsPerEm) {
   return Math.round((value * 1000) / unitsPerEm);
 }
 
-async function defaultFontBytes() {
+async function defaultFontBytes(onProgress) {
+  if (!onProgress) return loadFontBytes();
+  fontWatchers.add(onProgress);
+  try {
+    return await loadFontBytes();
+  } finally {
+    fontWatchers.delete(onProgress);
+  }
+}
+
+async function loadFontBytes() {
   if (!fontBytesPromise) {
     fontBytesPromise = (async () => {
       if (FONT_URL.protocol === 'file:') {
@@ -112,7 +144,7 @@ async function defaultFontBytes() {
       }
       const response = await fetch(FONT_URL);
       if (!response.ok) throw new Error('PDF 字体读取失败');
-      return new Uint8Array(await response.arrayBuffer());
+      return readWatched(response);
     })().catch((error) => {
       fontBytesPromise = null;
       throw error;
@@ -519,7 +551,7 @@ export async function pdfFromPageImages(images, config, options = {}) {
 
   const allTexts = pages.flatMap((page) => page.texts).filter((run) => run?.text);
   const font = allTexts.length
-    ? buildEmbeddedFont(options.fontBytes || await defaultFontBytes(), allTexts)
+    ? buildEmbeddedFont(options.fontBytes || await defaultFontBytes(options.onProgress), allTexts)
     : null;
 
   const objects = [null];

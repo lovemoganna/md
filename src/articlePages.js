@@ -3,6 +3,7 @@
  * are shown in the preview and drawn into exported images.
  */
 
+import { waitWithin } from './imageWait.js';
 import { sameLine, textSegments, unionBox } from './textLines.js';
 
 export const PAGE_PRESETS = {
@@ -666,7 +667,7 @@ export function pageContentHeight(config) {
  * again, even when the original is on screen. Wait for every image in `root`.
  */
 export async function settleImages(root) {
-  await Promise.all([...root.querySelectorAll('img')].map(async (image) => {
+  await waitWithin(root, async (image) => {
     if (!image.getAttribute('src') && !image.getAttribute('srcset')) return;
     if (image.getAttribute('loading') === 'lazy') image.setAttribute('loading', 'eager');
     try {
@@ -682,7 +683,7 @@ export async function settleImages(root) {
         });
       }
     }
-  }));
+  });
 }
 
 /** How far the content of a mounted page runs past the room it was given. */

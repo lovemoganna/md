@@ -4,8 +4,9 @@
  * copy, and report the ones that could not be read.
  */
 
+import { waitLimits } from './imageWait.js';
+
 const BLANK = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-const TIMEOUT = 20000;
 const ADVICE = '请把图片下载到本地，再用编辑器的「图片」按钮插入或直接粘贴，然后重新导出。';
 
 function dataUrl(blob) {
@@ -34,12 +35,23 @@ export function sniffImageType(bytes) {
 
 async function readRemote(url) {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), TIMEOUT);
+  let timer;
+  const late = new Promise((resolve) => {
+    timer = setTimeout(() => { controller.abort(); resolve(''); }, waitLimits.image);
+  });
+  try {
+    return await Promise.race([fetchRemote(url, controller.signal), late]);
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function fetchRemote(url, signal) {
   try {
     const response = await fetch(url, {
       cache: 'force-cache',
       headers: { accept: 'image/webp,image/svg+xml,image/*,*/*;q=0.8' },
-      signal: controller.signal,
+      signal,
     });
     if (!response.ok) return '';
     let blob = await response.blob();
@@ -52,8 +64,6 @@ async function readRemote(url) {
     return await dataUrl(blob);
   } catch {
     return '';
-  } finally {
-    clearTimeout(timer);
   }
 }
 

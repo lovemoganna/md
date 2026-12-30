@@ -1,4 +1,6 @@
 // Runs inside the editor for test/pageLayout.test.js and exports the way a person does.
+import { waitLimits } from '/src/imageWait.js';
+
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 const $ = (id) => document.getElementById(id);
 
@@ -177,6 +179,59 @@ async function run() {
     await sleep(1500);
     closeExport();
     return downloads.length === 1 ? [] : [`${downloads.length} downloads`];
+  });
+
+  await attempt('silentImage', async () => {
+    const saved = { ...waitLimits };
+    const problems = [];
+    try {
+      waitLimits.image = 1500;
+      write(`# 无响应\n\n![沉默图](${site}/hang/e.svg)\n\n正文`);
+      const { toast: said } = await exportWith('modal-btn-export-pages-pdf');
+      if (!said.includes('沉默图')) problems.push(`silent image: ${said}`);
+      const { toast: zipped } = await exportWith('modal-btn-export-pages-zip');
+      if (!zipped.includes('沉默图')) problems.push(`silent image in ZIP: ${zipped}`);
+
+      // Removing the image and exporting again does not wait for the old export.
+      waitLimits.image = 60000;
+      write(`# 无响应\n\n![另一张](${site}/hang/f.svg)\n\n正文`);
+      await sleep(300);
+      openExport();
+      $('modal-btn-export-pages-pdf').click();
+      await sleep(300);
+      closeExport();
+      write('# 换一篇\n\n正文');
+      const next = await exportWith('modal-btn-export-pages-pdf');
+      if (!next.name.includes('换一篇')) problems.push(`exported ${next.name}`);
+    } finally {
+      Object.assign(waitLimits, saved);
+    }
+    return problems;
+  });
+
+  await attempt('stalledExport', async () => {
+    const saved = { ...waitLimits };
+    const { toBlob } = HTMLCanvasElement.prototype;
+    const held = [];
+    const problems = [];
+    try {
+      waitLimits.stalled = 1500;
+      HTMLCanvasElement.prototype.toBlob = function hold(...args) { held.push(() => toBlob.apply(this, args)); };
+      downloads.length = 0;
+      openExport();
+      $('modal-btn-export-pages-pdf').click();
+      await until(() => toast().includes('没有进展'), 'the stalled export to stop', 10000);
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      Object.assign(waitLimits, saved);
+      held.forEach((go) => go());
+      await sleep(1000);
+      if (downloads.length) problems.push('an abandoned export still downloaded');
+      await exportWith('modal-btn-export-pages-pdf');
+    } finally {
+      HTMLCanvasElement.prototype.toBlob = toBlob;
+      Object.assign(waitLimits, saved);
+    }
+    return problems;
   });
 
   await attempt('lateFonts', async () => {

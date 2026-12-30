@@ -3,6 +3,8 @@
  * never a blob URL, so a reopened draft can show the same pictures.
  */
 
+import { missingNote, waitWithin } from './imageWait.js';
+
 const DB = 'moyun-assets-v1';
 const STORE = 'images';
 const TYPES = new Set(['image/jpeg', 'image/png', 'image/webp']);
@@ -146,17 +148,8 @@ export async function resolveLocalImages(root) {
   return missing;
 }
 
-function missingNote(document, alt, path) {
-  const note = document.createElement('span');
-  note.className = 'article-image-missing';
-  note.setAttribute('role', 'note');
-  note.textContent = `图片无法显示：${alt || path}`;
-  if (path) note.setAttribute('data-src', path);
-  return note;
-}
-
 export async function waitForImages(root) {
-  await Promise.all([...root.querySelectorAll('img')].map(async (image) => {
+  await waitWithin(root, async (image) => {
     if (image.getAttribute('loading') === 'lazy') image.setAttribute('loading', 'eager');
     try {
       await image.decode();
@@ -173,7 +166,7 @@ export async function waitForImages(root) {
     if (image.naturalWidth) return;
     const note = missingNote(image.ownerDocument, image.getAttribute('alt'), image.getAttribute('src'));
     image.replaceWith(note);
-  }));
+  });
 }
 
 export function referencedAssets(markdown) {
