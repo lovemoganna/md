@@ -3272,16 +3272,20 @@ async function exportPdf() {
   const pages = await readyPages();
   if (!pages?.length) return;
   showToast('正在导出 PDF…');
-  const images = [];
-  const notes = [];
-  for (let i = 0; i < pages.length; i++) {
-    const rendered = await renderPageImage(pages[i], { ...pageConfig, format: 'jpeg' });
-    if (rendered.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
-    if (rendered.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
-    images.push({ image: rendered.blob, texts: rendered.texts });
+  try {
+    const images = [];
+    const notes = [];
+    for (let i = 0; i < pages.length; i++) {
+      const rendered = await renderPageImage(pages[i], { ...pageConfig, format: 'jpeg' });
+      if (rendered.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
+      if (rendered.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
+      images.push({ image: rendered.blob, texts: rendered.texts });
+    }
+    downloadBlob(await pdfFromPageImages(images, pageConfig), documentFilename('pdf'), 'application/pdf');
+    showToast(notes[0] || `已导出 ${pages.length} 页 PDF`);
+  } catch (error) {
+    showToast(error.message || 'PDF 导出失败');
   }
-  downloadBlob(await pdfFromPageImages(images, pageConfig), documentFilename('pdf'), 'application/pdf');
-  showToast(notes[0] || `已导出 ${pages.length} 页 PDF`);
 }
 
 async function exportMarkdownBundle() {

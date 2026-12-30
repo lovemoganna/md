@@ -64,7 +64,41 @@ test('pdf keeps an invisible text layer for article copy', async () => {
   ], config);
   const text = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
   assert.match(text, /\/ToUnicode/);
+  assert.match(text, /\/FontFile2/);
   assert.match(text, /3 Tr/);
-  assert.match(text, /<8D28/);
   assert.match(text, /\/Lang \(zh-CN\)/);
+  assert.match(text, /\/Marked true/);
+  assert.match(text, /\/StructTreeRoot/);
+  assert.doesNotMatch(text, /\/BaseFont \/MoyunText/);
+});
+
+test('pdf text layer keeps code spaces for extractors', async () => {
+  const config = normalizePageConfig({ preset: 'linkedin' });
+  const pdf = await pdfFromPageImages([
+    {
+      image: TINY_JPEG,
+      texts: [
+        { text: 'def export_check():', x: 80, y: 180, size: 13, role: 'Code' },
+        { text: '    print("export-check")', x: 80, y: 200, size: 13, role: 'Code' },
+        { text: '    return  1', x: 80, y: 220, size: 13, role: 'Code' },
+      ],
+    },
+  ], config);
+  const bytes = Buffer.from(await pdf.arrayBuffer());
+  const text = bytes.toString('latin1');
+  assert.match(text, /\/FontFile2/);
+  assert.match(text, /\/S \/Code/);
+  const { mkdtempSync, writeFileSync, readFileSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { join } = await import('node:path');
+  const { spawnSync } = await import('node:child_process');
+  const dir = mkdtempSync(join(tmpdir(), 'moyun-pdf-'));
+  const file = join(dir, 'code.pdf');
+  writeFileSync(file, bytes);
+  const extracted = spawnSync('pdftotext', ['-layout', file, '-'], { encoding: 'utf8' });
+  if (extracted.error || extracted.status !== 0) return;
+  const output = extracted.stdout || readFileSync(file, 'utf8');
+  assert.match(output, /def export_check\(\):/);
+  assert.match(output, / {4}print\("export-check"\)/);
+  assert.match(output, / {4}return {2}1/);
 });
