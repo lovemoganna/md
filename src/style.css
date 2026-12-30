@@ -256,6 +256,12 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   box-shadow: var(--shadow-overlay);
 }
 .doc-outline-sidebar .pane-head { position: sticky; z-index: 1; top: 0; }
+.sidebar-actions {
+  display: flex;
+  gap: var(--space-8);
+  padding: var(--space-12) var(--space-20) 0;
+}
+.sidebar-actions .mini-action-btn { flex: 1; }
 /* Both lists scroll on their own. In a short window they keep this height and the panel scrolls. */
 .sidebar-section {
   display: flex;
