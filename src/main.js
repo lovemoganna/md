@@ -36,10 +36,10 @@ import { useWeChatCodeSnippets, prepareCodeCards, appendExternalLinkReferences, 
 import { mergeStyle, normalizedArticleScale } from './styleState.js';
 import { preparePosterFonts } from './posterFonts.js';
 import { createDocStore, editTime, mergeDrafts } from './docStore.js';
-import { sanitizeArticle, scopeCustomCss } from './articleSafety.js';
+import { sanitizeArticle, scopeCustomCss, scopePageCss } from './articleSafety.js';
 import { decodeText } from './textDecoding.js';
-import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
-import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
+import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateLoadedArticle, settleFonts } from './articlePages.js';
+import { holdLocalImages, referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
 import { findNextIndex, replaceAllText } from './editorFind.js';
 import { bindEditorHighlight } from './editorHighlight.js';
 import { collectOutline, formatMarkdown, hasTocBlock, headingOffset, upsertToc } from './markdownFormat.js';
@@ -53,8 +53,12 @@ import {
   resolvePublishCover,
   resolvePublishDigest,
   resolvePublishTitle,
+  withBaseTitle,
 } from './publishFields.js';
-import { pageFilename, renderPageImage } from './pageExport.js';
+import { pageFilename, renderPages } from './pageExport.js';
+import { createExportLock } from './exportLock.js';
+import { createExportImages, missingImagesWarning } from './exportImages.js';
+import { pdfFromPageImages } from './pagePdf.js';
 import { zipStore } from './zipStore.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
@@ -129,7 +133,10 @@ const compactWorkspace = matchMedia('(max-width: 759px)');
 const reducedMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const initialDefaultStyle = loadInitialStyle();
 const loadedDocs = docStore.load(structuredClone(BUILTIN_TEMPLATES));
-const withStyle = (doc, fallback) => ({ ...doc, style: mergeStyle(doc.style ?? fallback) });
+const withStyle = (doc, fallback) => ({
+  ...withBaseTitle(doc, BUILTIN_TEMPLATES.find((template) => template.id === doc.id)),
+  style: mergeStyle(doc.style ?? fallback),
+});
 const initialDocs = loadedDocs.docs.map((doc) => withStyle(doc, initialDefaultStyle));
 let initialDoc = initialDocs[0];
 try {
@@ -324,7 +331,7 @@ function placeToasts() {
   if (dom.toastRoot.parentElement !== host) host.append(dom.toastRoot);
 }
 
-function showToast(message) {
+function showToast(message, duration = 2400) {
   const item = document.createElement('div');
   item.className = 'toast-item';
   item.textContent = message;
@@ -335,7 +342,7 @@ function showToast(message) {
     item.style.opacity = '0';
     item.style.transition = 'opacity 200ms ease';
     setTimeout(() => item.remove(), 220);
-  }, 2400);
+  }, duration);
 }
 
 const writtenSettings = new Map();
@@ -631,7 +638,7 @@ function syncStoredDocs() {
   if (open.content === state.markdown && JSON.stringify(open.style) === recordedStyle && publishSnapshot(open) === localPublish) return { ahead };
   const unsaved = 'saveError' in document.getElementById('doc-save-status').dataset;
   if (unsaved && open.content !== state.markdown) {
-    const copy = { ...open, id: `doc-${Date.now()}`, title: `${open.title}（未保存的版本）`, content: state.markdown, style: state.style, updatedAt: Date.now() };
+    const copy = { ...open, id: `doc-${Date.now()}`, title: `${open.title}（未保存的版本）`, baseTitle: `${open.title}（未保存的版本）`, sampleHeading: undefined, content: state.markdown, style: state.style, updatedAt: Date.now() };
     docs.splice(docs.indexOf(open) + 1, 0, copy);
     showToast('另一个标签页改了这篇文稿，这里未保存的版本单独留成了一篇');
   }
@@ -1354,7 +1361,9 @@ function renderPreview() {
   dom.customCssTag.textContent = scopeCustomCss(style.customCss);
   if (!state.specimenActive) state.lastToc = result.toc || [];
   const { article, removed } = sanitizeArticle(result, dom.previewContent);
+  holdLocalImages(article);
   dom.previewContent.replaceChildren(article);
+  syncExportWarning();
   if (removed.some((tag) => !state.removedTags.includes(tag))) showToast(removedContentNote(removed));
   state.removedTags = removed;
   if (result.frontMatterHidden && !state.frontMatterHidden) showToast('文首的 YAML 信息不会出现在文章里');
@@ -1481,6 +1490,7 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
   clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
   clone.querySelectorAll('[data-code-fill]').forEach((code) => code.removeAttribute('data-code-fill'));
   clone.querySelectorAll('[data-page-break]').forEach((mark) => mark.remove());
+  clone.querySelectorAll('.article-image-missing[data-src]').forEach((note) => note.removeAttribute('data-src'));
 
   // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes
   //    so WeChat UEditor never swallows top/bottom section margins or backgrounds on paste
@@ -1521,11 +1531,6 @@ async function copyForWeChat({ nativeCode = false } = {}) {
       row.style.display = 'block';
     });
   }
-  // SVG formulas carry no text, so plain-text readers get the TeX source.
-  publishArticle.querySelectorAll('[role="math"]').forEach((formula) => {
-    const mark = formula.classList.contains('article-math') ? '$$' : '$';
-    formula.textContent = `${mark}${formula.getAttribute('aria-label')}${mark}`;
-  });
   const mount = document.createElement('div');
   mount.style.cssText = 'position: fixed; left: -99999px; top: 0; opacity: 0; pointer-events: none;';
   mount.appendChild(publishArticle);
@@ -1550,7 +1555,15 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   const missingNotes = [...publishArticle.querySelectorAll('.article-image-missing')].map((note) => note.textContent.replace(/^图片无法显示：/, '') || '未命名');
   const unreadImages = [...new Set([...failedImages, ...missingNotes])];
   const fullHtml = publishArticle.outerHTML;
-  const plainText = publishArticle.innerText;
+  const plainRoot = publishArticle.cloneNode(true);
+  // SVG formulas carry no text, so plain-text readers get the TeX source.
+  plainRoot.querySelectorAll('[role="math"]').forEach((formula) => {
+    const mark = formula.classList.contains('article-math') ? '$$' : '$';
+    formula.textContent = `${mark}${formula.getAttribute('aria-label')}${mark}`;
+  });
+  mount.appendChild(plainRoot);
+  const plainText = plainRoot.innerText;
+  plainRoot.remove();
   let copied = false;
   if (navigator.clipboard && window.ClipboardItem) {
     try {
@@ -1615,6 +1628,19 @@ async function copyForWeChat({ nativeCode = false } = {}) {
 // Export High-Resolution Long Image Poster (.png)
 // ============================================================================
 
+// In page mode the paper is hidden and has no measured width.
+function posterWidth() {
+  if (dom.canvasCard.offsetWidth) return dom.canvasCard.offsetWidth;
+  updatePreviewZoom();
+  return parseFloat(dom.zoomStage.style.getPropertyValue('--canvas-width')) || canvasWidths[state.deviceWidth] || canvasWidths.mobile;
+}
+
+function hasPngSize(header) {
+  if (header.byteLength < 24) return false;
+  const view = new DataView(header);
+  return view.getUint32(0) === 0x89504e47 && view.getUint32(16) > 0 && view.getUint32(20) > 0;
+}
+
 async function exportLongImagePoster() {
   if (dom.modalBtnExportPoster.disabled) return;
   dom.modalBtnExportPoster.disabled = true;
@@ -1627,12 +1653,14 @@ async function exportLongImagePoster() {
     if (!(await finishArticle())) return;
     const filename = documentFilename('png', ' · 预览');
     const poster = dom.canvasCard.cloneNode(true);
+    poster.hidden = false;
     const backgroundColor = state.simDark ? '#191919' : '#FFFFFF';
     poster.querySelectorAll('[data-wechat-strip="true"]').forEach((element) => element.remove());
     poster.querySelectorAll('details').forEach((block) => block.setAttribute('open', ''));
-    mount.style.width = `${dom.canvasCard.offsetWidth}px`;
+    mount.style.width = `${posterWidth()}px`;
     mount.appendChild(poster);
     document.body.appendChild(mount);
+    if (!poster.offsetWidth || !poster.offsetHeight) throw new Error('Empty poster');
     const { domToBlob } = await import('modern-screenshot');
     await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 4000))]);
     const fontCss = await preparePosterFonts(poster);
@@ -1677,16 +1705,20 @@ async function exportLongImagePoster() {
       }
       if (!drawing && ratio < floor) nodes.forEach((node) => node.style.removeProperty('white-space'));
     });
+    const images = createExportImages();
+    await images.preload([poster]);
+    const missing = await images.missing(poster);
     const png = await domToBlob(poster, {
+      ...images.drawOptions,
       scale: 2,
       timeout: 5000,
       backgroundColor,
       font: fontCss ? { cssText: fontCss } : false,
       features: { copyScrollbar: false },
     });
-    if (!png?.size) throw new Error('Empty image');
+    if (!png?.size || !hasPngSize(await png.slice(0, 24).arrayBuffer())) throw new Error('Empty image');
     downloadBlob(png, filename, 'image/png');
-    showDeliveryToast('预览长图已生成');
+    if (!warnMissingImages('预览长图已生成', missing)) showDeliveryToast('预览长图已生成');
   } catch (err) {
     console.error(err);
     showToast('长图生成失败，请重试');
@@ -1863,7 +1895,7 @@ function bindEvents() {
       syncCoverPreview(draft.cover);
       syncPublishFields();
     } catch (error) {
-      showToast(`${file.name || '封面'}：${error.message || '无法读取'}`);
+      showToast(`${file.name || '封面'}：${error?.message || '无法读取'}`);
     }
   });
   document.getElementById('btn-clear-cover').addEventListener('click', () => {
@@ -2063,6 +2095,7 @@ function bindEvents() {
     state.simDark = !state.simDark;
     dom.btnSimDark.classList.toggle('active', state.simDark);
     updateCanvasSimulationClasses();
+    schedulePagePreview();
   });
 
   // Top-right Copy / Publish / Style drawer buttons
@@ -2568,6 +2601,7 @@ function bindEvents() {
     state.style.customCss = dom.customCssInput.value;
     dom.customCssTag.textContent = scopeCustomCss(state.style.customCss);
     scheduleContrastCheck();
+    schedulePagePreview();
     syncProofInfo(state.style);
     persistState();
   });
@@ -2761,7 +2795,7 @@ function activateDraft(draft) {
 
 function createDraft(content = '', title = '未命名文稿') {
   flushRender();
-  const draft = { id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title, tag: '草稿', content, updatedAt: Date.now() };
+  const draft = { id: `doc-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`, title, baseTitle: title === '未命名文稿' ? '' : title, tag: '草稿', content, updatedAt: Date.now() };
   state.docs.unshift(draft);
   activateDraft(draft);
 }
@@ -3110,12 +3144,33 @@ function schedulePagePreview() {
   pageTimer = setTimeout(() => { refreshPages().catch((error) => console.error(error)); }, 40);
 }
 
+// scrollIntoView would also shift the clipped panes around the canvas.
+function revealPage(index) {
+  const frame = document.getElementById('page-preview-stage').children[index];
+  if (!frame) return;
+  const scroller = dom.previewScroll;
+  const view = scroller.getBoundingClientRect();
+  const warning = document.getElementById('page-export-warning');
+  if (index === 0 && warning.getClientRects().length) {
+    // The export warning above the first page comes before the page itself.
+    const top = warning.getBoundingClientRect().top;
+    if (top < view.top || top > view.bottom - 60) scroller.scrollTop += top - view.top - 8;
+    return;
+  }
+  const box = frame.getBoundingClientRect();
+  if (box.top >= view.top && box.bottom <= view.bottom) return;
+  if (box.top < view.top && box.bottom > view.bottom) return;
+  const tall = box.height > view.height;
+  scroller.scrollTop += (box.top < view.top) !== tall ? box.top - view.top : box.bottom - view.bottom;
+}
+
 async function refreshPages() {
   const job = ++pageJob;
   const article = dom.previewContent.querySelector('#wechat-article-root');
   if (!article) return;
   const missing = await resolveLocalImages(article);
   await waitForImages(article);
+  if (pageMode) await settleFonts();
   if (job !== pageJob) return;
   if (missing.length) showToast(`有 ${missing.length} 张本地图片找不到，已在原文位置标明`);
   const card = document.getElementById('wechat-canvas-card');
@@ -3124,7 +3179,15 @@ async function refreshPages() {
   preview.hidden = !pageMode;
   if (!pageMode) return;
   pageConfig = normalizePageConfig({ ...pageConfig, background: state.simDark ? '#191919' : '#FFFFFF' });
-  const result = paginateArticle(article, pageConfig);
+  const pageCss = scopePageCss((state.beforeProof ? state.proofBaseline : state.style).customCss);
+  let pageCssTag = document.getElementById('page-custom-css-tag');
+  if (!pageCssTag) {
+    pageCssTag = Object.assign(document.createElement('style'), { id: 'page-custom-css-tag' });
+    dom.customCssTag.after(pageCssTag);
+  }
+  if (pageCssTag.textContent !== pageCss) pageCssTag.textContent = pageCss;
+  const result = await paginateLoadedArticle(article, pageConfig, { dark: Boolean(state.simDark), customCss: Boolean(pageCss) });
+  if (job !== pageJob || !pageMode) return;
   pageNodes = result.pages;
   pageIndex = Math.min(pageIndex, pageNodes.length - 1);
   const stage = document.getElementById('page-preview-stage');
@@ -3146,7 +3209,7 @@ async function refreshPages() {
   const many = pageConfig.preset === 'linkedin' && pageNodes.length > 20;
   note.hidden = !many;
   note.textContent = many ? `共 ${pageNodes.length} 页。普通 LinkedIn 多图帖最多 20 张，导出不会截断。` : '';
-  stage.children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+  revealPage(pageIndex);
   stage.querySelectorAll('.article-page').forEach((page, index) => { page.dataset.previewIndex = String(index); });
 }
 
@@ -3172,7 +3235,7 @@ async function importImages(files) {
       const alt = saved.name.replace(/\.[^.]+$/, '');
       lines.push(`![${alt}](${saved.path})`);
     } catch (error) {
-      showToast(`${file.name || '图片'}：${error.message || '无法读取'}`);
+      showToast(`${file.name || '图片'}：${error?.message || '无法读取'}`);
     }
   }
   if (lines.length) {
@@ -3233,35 +3296,160 @@ function readPageConfigForm() {
   schedulePagePreview();
 }
 
+async function layOutPages() {
+  clearTimeout(pageTimer);
+  let job;
+  do {
+    const pending = refreshPages();
+    job = pageJob;
+    await pending;
+  } while (job !== pageJob && pageMode);
+  return pageNodes;
+}
+
+function articleIsEmpty() {
+  const article = dom.previewContent.querySelector('#wechat-article-root');
+  return !article || (!article.textContent.trim() && !article.querySelector('img, svg, hr, canvas, video, iframe'));
+}
+
 async function readyPages() {
   if (!(await finishArticle())) return null;
+  if (articleIsEmpty()) {
+    showToast('文章还没有内容，写点什么再导出');
+    return null;
+  }
   if (!pageMode) {
     pageMode = true;
     document.getElementById('btn-preview-pages').classList.add('active');
     document.getElementById('btn-preview-flow').classList.remove('active');
+    syncPressedStates(document.querySelectorAll('#btn-preview-flow, #btn-preview-pages'));
   }
-  await refreshPages();
-  return pageNodes;
+  return layOutPages();
 }
 
-async function exportPages(mode) {
-  const pages = await readyPages();
-  if (!pages?.length) return;
-  showToast('正在导出页面…');
-  const chosen = mode === 'current' ? [pages[pageIndex]] : pages;
-  const files = [];
-  const notes = [];
-  for (let i = 0; i < chosen.length; i++) {
-    const index = mode === 'current' ? pageIndex + 1 : i + 1;
-    const rendered = await renderPageImage(chosen[i], pageConfig);
-    if (rendered.adjusted) notes.push(`第 ${index} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
-    if (rendered.overLimit) notes.push(`第 ${index} 页仍超过 5 MB，请改用标准清晰度或 PNG 以外的更低分辨率`);
-    files.push({ name: pageFilename(index, pageConfig.format), data: rendered.blob });
+let exportWarningFor = null;
+const exportWarningKey = () => `${state.activeDocId}\n${state.markdown}`;
+
+function syncExportWarning() {
+  if (exportWarningFor === null || exportWarningFor === exportWarningKey()) return;
+  showExportWarning(null);
+}
+
+function showExportWarning(warning) {
+  exportWarningFor = warning ? exportWarningKey() : null;
+  for (const note of document.querySelectorAll('[data-export-warning]')) {
+    note.hidden = !warning;
+    note.replaceChildren();
+    if (!warning) continue;
+    const title = Object.assign(document.createElement('strong'), { textContent: warning.title });
+    const list = document.createElement('ul');
+    list.append(...warning.labels.map((label) => Object.assign(document.createElement('li'), { textContent: label })));
+    note.append(title, list, Object.assign(document.createElement('p'), { textContent: warning.advice }));
   }
-  if (mode === 'zip') downloadBlob(await zipStore(files), 'article-pages.zip', 'application/zip');
-  else files.forEach((file) => downloadBlob(file.data, file.name, file.data.type));
-  const pixels = pagePixels(pageConfig);
-  showToast(notes[0] || `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`);
+}
+
+/** Tell which pictures are missing from an export. False when none are. */
+function warnMissingImages(done, missing) {
+  const warning = missingImagesWarning(missing);
+  showExportWarning(warning);
+  if (!warning) return false;
+  showToast(`${done}，${warning.toast}`, 10000);
+  if (dom.publishModal.open) document.getElementById('modal-export-warning').scrollIntoView({ block: 'nearest' });
+  if (pageMode && pageIndex === 0) revealPage(0);
+  return true;
+}
+
+// One page export at a time, so a double click downloads once.
+const pageExports = createExportLock({
+  onBusy: () => showToast('正在导出，请稍候…'),
+  onStalled: () => showToast('导出长时间没有进展，已停止，请重试'),
+});
+
+function onceExporting(run) {
+  flushRender();
+  return pageExports.run(exportWarningKey(), (job) => {
+    showExportWarning(null);
+    return run(job);
+  });
+}
+
+function drawPages(pages, config, job, choose) {
+  const draft = state.activeDocId;
+  return renderPages(pages, config, {
+    choose,
+    onStep: job.step,
+    onRelayout: () => showToast('正在按新加载的字体重新分页…'),
+    relayout: async () => (state.activeDocId === draft && pageMode ? layOutPages() : null),
+  });
+}
+
+const missingIn = (rendered) => rendered.flatMap((page) => page.missing);
+const readableReason = (error) => (/[\u4e00-\u9fff]/.test(error?.message || '') ? error.message : '');
+
+function exportPages(mode) {
+  return onceExporting(async (job) => {
+    try {
+      const pages = await readyPages();
+      job.step();
+      if (!pages?.length) return;
+      const config = { ...pageConfig };
+      let first = mode === 'current' ? pageIndex : 0;
+      showToast('正在导出页面…');
+      const rendered = await drawPages(pages, config, job, (all) => {
+        if (mode !== 'current') return all;
+        first = Math.min(first, all.length - 1);
+        return [all[first]];
+      });
+      const notes = [];
+      const files = rendered.map((page, i) => {
+        const index = first + i + 1;
+        if (page.adjusted) notes.push(`第 ${index} 页超过 5 MB，JPEG 质量已调到 ${page.quality}`);
+        if (page.overLimit) notes.push(`第 ${index} 页仍超过 5 MB，请改用标准清晰度或 PNG 以外的更低分辨率`);
+        return { name: pageFilename(index, config.format), data: page.blob };
+      });
+      const zip = mode === 'zip' ? await zipStore(files) : null;
+      job.step();
+      if (zip) downloadBlob(zip, 'article-pages.zip', 'application/zip');
+      else files.forEach((file) => downloadBlob(file.data, file.name, file.data.type));
+      const pixels = pagePixels(config);
+      const done = `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`;
+      if (!warnMissingImages(done, missingIn(rendered))) showToast(notes[0] || done);
+    } catch (error) {
+      if (!job.live) return;
+      console.warn('Page export failed', error);
+      const reason = readableReason(error);
+      showToast(`${mode === 'zip' ? 'ZIP' : '图片'}导出失败${reason ? `（${reason}）` : ''}，请重试`);
+    }
+  });
+}
+
+function exportPdf() {
+  return onceExporting(async (job) => {
+    try {
+      const pages = await readyPages();
+      job.step();
+      if (!pages?.length) return;
+      const config = { ...pageConfig };
+      showToast('正在导出 PDF…');
+      const rendered = await drawPages(pages, { ...config, format: 'jpeg' }, job);
+      const notes = [];
+      const images = rendered.map((page, i) => {
+        if (page.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${page.quality}`);
+        if (page.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
+        return { image: page.blob, texts: page.texts };
+      });
+      // The font is large, and a slow download is still progress.
+      const pdf = await pdfFromPageImages(images, config, { onProgress: () => { if (job.live) job.step(); } });
+      job.step();
+      downloadBlob(pdf, documentFilename('pdf'), 'application/pdf');
+      const done = `已导出 ${images.length} 页 PDF`;
+      if (!warnMissingImages(done, missingIn(rendered))) showToast(notes[0] || done);
+    } catch (error) {
+      if (!job.live) return;
+      console.warn('PDF export failed', error);
+      showToast(readableReason(error) || 'PDF 导出失败，请检查网络后重试');
+    }
+  });
 }
 
 async function exportMarkdownBundle() {
@@ -3279,27 +3467,33 @@ async function exportMarkdownBundle() {
 }
 
 function bindPublishing() {
+  // Pages laid out before a web font arrived no longer match it.
+  document.fonts?.addEventListener('loadingdone', () => {
+    if (pageMode && !pageExports.busy) schedulePagePreview();
+  });
   document.getElementById('btn-preview-flow').addEventListener('click', () => {
     pageMode = false;
     document.getElementById('btn-preview-flow').classList.add('active');
     document.getElementById('btn-preview-pages').classList.remove('active');
+    syncPressedStates(document.querySelectorAll('#btn-preview-flow, #btn-preview-pages'));
     schedulePagePreview();
   });
   document.getElementById('btn-preview-pages').addEventListener('click', () => {
     pageMode = true;
     document.getElementById('btn-preview-pages').classList.add('active');
     document.getElementById('btn-preview-flow').classList.remove('active');
+    syncPressedStates(document.querySelectorAll('#btn-preview-flow, #btn-preview-pages'));
     schedulePagePreview();
   });
   document.getElementById('btn-page-prev').addEventListener('click', () => {
     pageIndex = Math.max(0, pageIndex - 1);
     document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
-    document.getElementById('page-preview-stage').children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+    revealPage(pageIndex);
   });
   document.getElementById('btn-page-next').addEventListener('click', () => {
     pageIndex = Math.min(pageNodes.length - 1, pageIndex + 1);
     document.getElementById('page-preview-status').textContent = `${pageIndex + 1} / ${pageNodes.length}`;
-    document.getElementById('page-preview-stage').children[pageIndex]?.scrollIntoView({ block: 'nearest' });
+    revealPage(pageIndex);
   });
   document.getElementById('btn-page-config').addEventListener('click', () => {
     fillPageConfigForm();
@@ -3327,6 +3521,7 @@ function bindPublishing() {
   document.getElementById('modal-btn-export-page').addEventListener('click', () => exportPages('current'));
   document.getElementById('modal-btn-export-pages').addEventListener('click', () => exportPages('all'));
   document.getElementById('modal-btn-export-pages-zip').addEventListener('click', () => exportPages('zip'));
+  document.getElementById('modal-btn-export-pages-pdf').addEventListener('click', exportPdf);
   document.getElementById('modal-btn-export-assets').addEventListener('click', exportMarkdownBundle);
 }
 

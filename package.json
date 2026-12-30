@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "dompurify": "^3.5.2",
+    "fontkit": "^2.0.4",
     "highlight.js": "^11.10.0",
     "marked": "^15.0.0",
     "mathjax-full": "^3.2.2",

@@ -48,7 +48,27 @@ export function resolvePublishTitle(doc, toc) {
     const custom = collapseSpace(doc.title);
     if (custom) return custom;
   }
-  return derivedTitle(toc, doc?.title || '未命名文稿');
+  if (typeof doc?.baseTitle !== 'string') return derivedTitle(toc, doc?.title || '未命名文稿');
+  // A sample keeps its own name for as long as its first section is still there.
+  const sample = doc.sampleHeading && collapseSpace(toc?.[0]?.text) === doc.sampleHeading;
+  const headings = sample ? toc.filter((item) => item.depth === 1) : toc;
+  return derivedTitle(headings, doc.baseTitle || '未命名文稿');
+}
+
+/**
+ * `title` follows the headings. The name a draft was given is kept apart in
+ * `baseTitle`, to return to when the headings are gone.
+ */
+export function withBaseTitle(doc, template) {
+  if (typeof doc.baseTitle === 'string') return doc;
+  if (template) {
+    const content = template.content || '';
+    const section = /^ {0,3}#\s/m.test(content) ? '' : collapseSpace(/^ {0,3}#{2,6}\s+(.+)$/m.exec(content)?.[1]);
+    return section ? { ...doc, baseTitle: template.title, sampleHeading: section } : { ...doc, baseTitle: '' };
+  }
+  // Older drafts stored only the derived title, so it is kept when nothing else names them.
+  const derived = !doc.titleCustom && /^ {0,3}#{1,6}\s/m.test(doc.content || '');
+  return { ...doc, baseTitle: derived || doc.titleCustom ? '' : doc.title || '' };
 }
 
 export function resolvePublishDigest(doc, markdown, title) {

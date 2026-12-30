@@ -838,6 +838,23 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 :is(.modal-action-card, .delivery-file-label) strong { font: var(--type-body-strong); }
 :is(.modal-action-card, .delivery-file-label) span { font: var(--type-caption); }
 .delivery-note { margin: 0; color: var(--text-secondary); font: var(--type-caption); }
+.export-warning {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-control);
+  background: var(--bg-control);
+  color: var(--text-primary);
+  font: var(--type-caption);
+  overflow-wrap: anywhere;
+}
+.export-warning[hidden] { display: none; }
+/* Take the width of the pages instead of widening the column. */
+#page-export-warning { align-self: stretch; contain: inline-size; }
+.export-warning strong { color: var(--text-danger); }
+.export-warning ul { margin: var(--space-4) 0; padding-left: var(--space-16); }
+.export-warning p { margin: 0; }
 .delivery-files h3 { margin: 0 0 var(--space-4); color: var(--text-strong); font: var(--type-body-strong); }
 .delivery-file {
   display: flex;
@@ -903,34 +920,65 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .publish-check { padding-inline: var(--space-12); }
   .editor-find { padding-inline: var(--space-12); }
 
+  /* The sheet sits below the preview in the same column, so it cannot cover the article.
+     The canvas keeps its minimum height and the sheet gives way. */
+  .mode-style .workspace-grid { flex-direction: column; background: var(--bg-canvas); }
+  .mode-style .preview-pane { flex: 1 0 auto; min-height: 0; }
   .style-drawer {
-    position: absolute;
+    position: relative;
     z-index: var(--layer-sheet);
-    inset: auto 0 0;
-    height: min(510px, 48dvh);
+    flex: 0 1 min(510px, 48dvh);
+    min-height: 0;
     padding-bottom: env(safe-area-inset-bottom);
     border: 0;
     border-radius: var(--radius-sheet) var(--radius-sheet) 0 0;
     box-shadow: var(--shadow-overlay);
   }
   .style-drawer .pane-head { min-height: 0; border-radius: inherit; }
-  .mode-style .preview-scroll-container { padding-bottom: 49dvh; }
+  .mode-style .preview-scroll-container {
+    flex: 1 1 0;
+    min-height: 120px;
+    padding-block: var(--space-6) var(--space-12);
+    contain: size;
+  }
+  .mode-style .page-preview { gap: var(--space-6); }
   .mode-style .floating-up-btn { visibility: hidden; }
+  /* One row of the controls used while styling. The rest, and the publishing
+     notes, are one tap away under Preview. */
+  .mode-style :is(.publish-check, #page-export-warning, .preview-identity, .canvas-width-switcher, #btn-sim-chrome, #btn-zoom-fit) { display: none; }
+  .mode-style .preview-head {
+    display: flex;
+    justify-content: flex-start;
+    gap: var(--space-4);
+    min-height: 0;
+    padding: var(--space-4) var(--space-8);
+  }
+  .mode-style .preview-controls { display: contents; }
+  .mode-style .preview-mode-switchers { flex-wrap: nowrap; }
+  .mode-style .preview-zoom { margin-left: auto; }
+  .mode-style .preview-head .device-btn { padding-inline: var(--space-4); }
+  .mode-style #proof-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .component-nav { display: none; }
   .component-picker { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-10); }
 }
-/* A small, short window has no room for the fixed rows, so the whole sheet scrolls. */
-@media (max-width: 567px) and (max-height: 560px) {
+/* A short window has no room for the fixed rows, so the whole sheet scrolls. */
+@media (max-width: 567px) and (max-height: 640px), (min-width: 568px) and (max-width: 759px) and (min-height: 561px) and (max-height: 640px) {
   .style-drawer { display: block; overflow-y: auto; scroll-padding-top: calc(var(--bar-height) + var(--space-8)); }
   .style-drawer .pane-head { position: sticky; z-index: 1; top: 0; }
   .style-drawer-scroll { overflow: visible; }
-  /* These controls are one tap away under Preview. Here the article needs their rows. */
+}
+/* These controls are one tap away under Preview. Here the article needs their row. */
+@media (max-width: 567px) and (max-height: 560px) {
   .mode-style .preview-head { display: none; }
 }
 /* A landscape phone is wide enough to keep the paper and the settings side by side. */
 @media (min-width: 568px) and (max-width: 759px) and (max-height: 560px) {
   .top-navbar { grid-template-columns: 1fr auto 1fr; padding-block: var(--space-4); }
   .center-controls { grid-area: auto; }
+  .mode-style .workspace-grid { flex-direction: row; }
+  .mode-style .preview-pane { flex: 1; }
+  .mode-style .preview-scroll-container { min-height: 0; padding-top: var(--space-10); contain: none; }
+  .mode-style #publish-check { display: block; }
   .style-drawer {
     position: static;
     flex-basis: clamp(276px, 48vw, 320px);
@@ -939,7 +987,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
     border-radius: 0;
     box-shadow: none;
   }
-  .mode-style :is(.preview-head, .proof-info) { padding-inline: var(--space-6); }
+  .mode-style .preview-head { display: none; }
+  .mode-style :is(.proof-info, .publish-check) { padding: var(--space-4) var(--space-6); }
   .style-drawer :is(.pane-head, .style-drawer-scroll) { padding-inline: var(--space-12); }
   .mode-style .preview-scroll-container { padding-bottom: var(--space-32); }
   .mode-style .floating-up-btn { visibility: visible; }

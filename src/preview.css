@@ -137,19 +137,19 @@
 :is(.sim-status-bar, .sim-nav-bar, .sim-engagement-btns) > * { white-space: nowrap; }
 :is(.sim-back, .sim-dots, .sim-status-bar > *, .sim-engagement-btns > *) { flex-shrink: 0; }
 
-/* WeChat dark mode. Article styles are inline, so the simulation needs !important. */
+/* WeChat dark mode, shared by the preview and exported pages. Article styles are inline, so the simulation needs !important. */
 .wechat-canvas-card.wechat-dark-sim {
   border-color: #3d493f;
   background-color: #191919;
   color: #d1d5db;
 }
-.wechat-canvas-card.wechat-dark-sim :is(#wechat-article-root, p, li, td) { color: #d4d4d8 !important; }
-.wechat-canvas-card.wechat-dark-sim :is(h1, h2, h3, h4, th) { color: #f4f4f5 !important; }
-.wechat-canvas-card.wechat-dark-sim blockquote {
+:is(.wechat-canvas-card, .article-page).wechat-dark-sim :is(:is(#wechat-article-root, .article-page-body), p, li, td) { color: #d4d4d8 !important; }
+:is(.wechat-canvas-card, .article-page).wechat-dark-sim :is(h1, h2, h3, h4, th) { color: #f4f4f5 !important; }
+:is(.wechat-canvas-card, .article-page).wechat-dark-sim blockquote {
   background-color: #242426 !important;
   color: #a1a1aa !important;
 }
-.wechat-canvas-card.wechat-dark-sim tr { background-color: #1f1f22 !important; }
+:is(.wechat-canvas-card, .article-page).wechat-dark-sim tr { background-color: #1f1f22 !important; }
 .wechat-dark-sim .article-callout,
 .wechat-dark-sim .article-brand,
 .wechat-dark-sim .article-math,
@@ -164,7 +164,7 @@
 .wechat-dark-sim figcaption { color: #dfece4 !important; }
 .wechat-dark-sim .article-brand span[style*="background-color"] { background-color: #354940 !important; }
 .wechat-dark-sim .article-brand-header span:first-child { background-color: #354940 !important; }
-.wechat-dark-sim #wechat-article-root strong,
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) strong,
 .wechat-dark-sim .sim-back,
 .wechat-dark-sim :is(a, sup, .article-notes span, .article-footnotes span) { color: #add6bd !important; }
 .wechat-dark-sim .article-footnotes p[style*="background-color"] { background-color: #242826 !important; }
@@ -173,31 +173,31 @@
 .wechat-dark-sim .article-table :is(td, th) { border-color: #4a5750 !important; }
 /* Code themes keep their own colours. */
 .wechat-dark-sim .wechat-code-card tr { background: transparent !important; }
-.wechat-dark-sim #wechat-article-root .wechat-code-card td { color: inherit !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) .wechat-code-card td { color: inherit !important; }
 .wechat-dark-sim .wechat-code-card tr td code { background-color: transparent !important; color: inherit !important; }
 .wechat-dark-sim .article-image { background-color: #242826 !important; border-color: #4a5750 !important; }
 .wechat-dark-sim .article-math[data-math-frame="plain"] { background: transparent !important; }
-.wechat-dark-sim #wechat-article-root :where(ul, ol, em, details, .article-inline-math, .article-anchor) { color: #d4d4d8 !important; }
-.wechat-dark-sim #wechat-article-root del { color: #8b8f98 !important; }
-.wechat-dark-sim #wechat-article-root [data-link-note] { color: #add6bd !important; }
-.wechat-dark-sim #wechat-article-root .article-math-error { color: #f2a39a !important; }
-.wechat-dark-sim #wechat-article-root :is(kbd, mark) { color: #e0ebce !important; background-color: #354940 !important; border-color: #4a5750 !important; }
-.wechat-dark-sim #wechat-article-root :is(h1, h2, h3, h4) > span:not([data-filled]) { color: #f4f4f5 !important; }
-.wechat-dark-sim #wechat-article-root :is(h1, h2, h3, h4),
-.wechat-dark-sim #wechat-article-root :is(h1, h2, h3, h4) > span:not([data-filled], :empty, .article-highlight) { background: transparent !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :where(ul, ol, em, details, .article-inline-math, .article-anchor) { color: #d4d4d8 !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) del { color: #8b8f98 !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) [data-link-note] { color: #add6bd !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) .article-math-error { color: #f2a39a !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(kbd, mark) { color: #e0ebce !important; background-color: #354940 !important; border-color: #4a5750 !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(h1, h2, h3, h4) > span:not([data-filled]) { color: #f4f4f5 !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(h1, h2, h3, h4),
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(h1, h2, h3, h4) > span:not([data-filled], :empty, .article-highlight) { background: transparent !important; }
 /* Marks inside a link, a highlight, a heading or a filled badge take its colour. */
-.wechat-dark-sim #wechat-article-root :is(a, [data-link-note], .article-highlight, mark, kbd, h1, h2, h3, h4, th) :is(strong, em, del, code, .article-anchor, .article-inline-math) { color: inherit !important; }
-.wechat-dark-sim #wechat-article-root :is(.article-highlight, mark, kbd) :is(a, sup, [data-link-note], .article-math-error) { color: inherit !important; }
-.wechat-dark-sim #wechat-article-root [data-filled] :is(a, sup, [data-link-note], .article-highlight, .article-math-error, kbd, mark, strong, em, del, .article-anchor, .article-inline-math) { color: inherit !important; background: transparent !important; }
-.wechat-dark-sim #wechat-article-root [data-filled] code { color: inherit !important; background: transparent !important; }
-.wechat-dark-sim #wechat-article-root [data-filled] code[data-code-fill="tint"] { box-shadow: inset 0 0 0 1px currentColor; }
-.wechat-dark-sim #wechat-article-root [data-filled] code[data-code-fill="outline"] { border-color: currentColor !important; }
-.wechat-dark-sim #wechat-article-root .article-table th { background-color: #2a2f2c !important; }
-.wechat-dark-sim #wechat-article-root th[data-filled] :is(a, [data-link-note], .article-anchor) { border-bottom-color: currentColor !important; }
-.wechat-dark-sim #wechat-article-root .article-task:not([data-checked]) { background-color: transparent !important; }
-.wechat-dark-sim #wechat-article-root details { border-color: #4a5750 !important; }
-.wechat-dark-sim #wechat-article-root summary { color: #add6bd !important; }
-.wechat-dark-sim #wechat-article-root :is(blockquote, .article-callout) :is(ul, ol) { color: #d4d4d8 !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(a, [data-link-note], .article-highlight, mark, kbd, h1, h2, h3, h4, th) :is(strong, em, del, code, .article-anchor, .article-inline-math) { color: inherit !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(.article-highlight, mark, kbd) :is(a, sup, [data-link-note], .article-math-error) { color: inherit !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) [data-filled] :is(a, sup, [data-link-note], .article-highlight, .article-math-error, kbd, mark, strong, em, del, .article-anchor, .article-inline-math) { color: inherit !important; background: transparent !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) [data-filled] code { color: inherit !important; background: transparent !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) [data-filled] code[data-code-fill="tint"] { box-shadow: inset 0 0 0 1px currentColor; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) [data-filled] code[data-code-fill="outline"] { border-color: currentColor !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) .article-table th { background-color: #2a2f2c !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) th[data-filled] :is(a, [data-link-note], .article-anchor) { border-bottom-color: currentColor !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) .article-task:not([data-checked]) { background-color: transparent !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) details { border-color: #4a5750 !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) summary { color: #add6bd !important; }
+.wechat-dark-sim :is(#wechat-article-root, .article-page-body) :is(blockquote, .article-callout) :is(ul, ol) { color: #d4d4d8 !important; }
 
 .article-page-break { display: none; }
 .article-image-missing { display: inline-block; padding: 8px 10px; color: #9F1239; background: #FFF1F2; border: 1px solid #FECDD3; border-radius: 6px; }
@@ -205,16 +205,32 @@
 .page-preview-bar { display: flex; align-items: center; gap: 8px; }
 .page-preview-stage { display: flex; flex-direction: column; align-items: center; gap: 16px; }
 .article-page-frame { overflow: hidden; }
+/* Measurement, preview and export sit in different parents, so pages set what they would inherit. */
+.article-page {
+  flex: none;
+  margin: 0;
+  border: 0;
+  color: #2B2F36;
+  font: 400 16px/normal var(--ref-font-sans);
+  letter-spacing: normal;
+  text-align: left;
+  text-indent: 0;
+  white-space: normal;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  contain: layout paint;
+}
+.article-page.wechat-dark-sim { color: #d1d5db; }
 .page-preview-stage .article-page { box-shadow: 0 8px 24px rgba(15, 23, 42, 0.08); }
 .page-config-body { display: grid; gap: 10px; padding: 16px 20px 20px; }
 .page-config-body label { display: flex; justify-content: space-between; gap: 12px; align-items: center; }
 
-/* A static poster lays out wide content without browser scrollbars. */
+/* A static poster lays out wide content without browser scrollbars. Pages are fitted before they are measured. */
 .poster-export-mount { position: fixed; top: 0; left: -10000px; pointer-events: none; }
-.poster-export-mount :is(.article-table, .article-math, .wechat-code-card pre, pre > code) { overflow: hidden !important; }
-.poster-export-mount .wechat-code-card :is(pre, pre > code) {
+.poster-export-mount:not(.article-page-mount) :is(.article-table, .article-math, .wechat-code-card pre, pre > code) { overflow: hidden !important; }
+.poster-export-mount:not(.article-page-mount) .wechat-code-card :is(pre, pre > code) {
   white-space: pre-wrap !important;
   word-break: normal !important;
   overflow-wrap: anywhere !important;
 }
-.poster-export-mount .wechat-code-card > section span { white-space: nowrap; }
+.poster-export-mount:not(.article-page-mount) .wechat-code-card > section span { white-space: nowrap; }

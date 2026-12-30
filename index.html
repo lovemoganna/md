@@ -190,7 +190,7 @@
             <button type="button" id="btn-preview-flow" class="device-btn active" aria-pressed="true">连续</button>
             <button type="button" id="btn-preview-pages" class="device-btn" aria-pressed="false">分页</button>
           </div>
-          <div class="device-width-switcher" role="group" aria-label="预览画布宽度">
+          <div class="device-width-switcher canvas-width-switcher" role="group" aria-label="预览画布宽度">
             <button type="button" data-width="mobile" class="device-btn active" title="最大 420 px">手机</button>
             <button type="button" data-width="plus" class="device-btn" title="最大 540 px">宽屏</button>
             <button type="button" data-width="pc" class="device-btn" title="最大 677 px">桌面</button>
@@ -225,6 +225,7 @@
                 <button type="button" id="btn-page-config" class="device-btn">页面设置</button>
               </div>
               <p id="page-preview-note" class="theme-subtitle-hint" hidden></p>
+              <div id="page-export-warning" class="export-warning" data-export-warning role="status" hidden></div>
               <div id="page-preview-stage" class="page-preview-stage"></div>
             </div>
             <div id="wechat-canvas-card" class="wechat-canvas-card">
@@ -703,6 +704,7 @@
         </div>
         <div class="delivery-files">
           <h3>下载文件</h3>
+          <div id="modal-export-warning" class="export-warning" data-export-warning role="status" hidden></div>
           <button type="button" id="modal-btn-export-page" class="delivery-file">
             <span class="delivery-file-label"><strong>当前页图片</strong><span id="delivery-page-meta">按页面设置导出</span></span>
             <span class="delivery-format" id="delivery-page-format">JPEG</span>
@@ -714,6 +716,10 @@
           <button type="button" id="modal-btn-export-pages-zip" class="delivery-file">
             <span class="delivery-file-label"><strong>全部页面打包</strong><span>全部页面放进一个压缩包</span></span>
             <span class="delivery-format">ZIP</span>
+          </button>
+          <button type="button" id="modal-btn-export-pages-pdf" class="delivery-file">
+            <span class="delivery-file-label"><strong>全部分页文档</strong><span>按当前分页合成一份，沿用字号、图片和分页</span></span>
+            <span class="delivery-format">PDF</span>
           </button>
           <button type="button" id="modal-btn-export-assets" class="delivery-file">
             <span class="delivery-file-label"><strong>Markdown 和图片</strong><span>原稿与本文用到的本地图片</span></span>
