@@ -22,6 +22,9 @@ test('each text run is stretched to its rendered width and kept on the page', ()
   const line = drawn({ x: 72, y: 100, size: 16, width: 800 }, 60000);
   assert.equal(line.size, 12);
   assert.ok(Math.abs(line.right - line.x - 600) < 1);
+  const near = fitRun({ x: 72, y: 100, size: 18, width: 186 }, box, 10000, 10);
+  assert.equal(near.stretch, 100);
+  assert.ok(Math.abs(135 + near.spacing * 10 - 139.5) < 0.05);
   for (const run of [{ x: 72, y: 100, size: 16 }, { x: 900, y: 5000, size: 16, width: 900 }, { x: -50, y: -20, size: 16, width: 3000 }]) {
     const fit = drawn(run, 200000);
     assert.ok(fit.x >= 0 && fit.right <= box.width + 0.1, JSON.stringify(fit));

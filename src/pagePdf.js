@@ -214,15 +214,21 @@ function actualTextHex(text) {
 const round = (value) => Math.round(value * 100) / 100;
 
 /** Place one run so that it covers its rendered width and stays on the page. */
-export function fitRun(run, box, advance) {
+export function fitRun(run, box, advance, count = 1) {
   const size = Math.min(box.height, Math.max(1, pt(run.size || 15)));
   const x = Math.min(Math.max(0, pt(run.x || 0)), Math.max(0, box.width - 1));
   const y = Math.min(Math.max(0, round(box.height - pt(run.y || 0))), box.height);
   const natural = (advance / 1000) * size;
   const room = box.width - x;
   const wanted = run.width > 0 ? Math.min(pt(run.width), room) : Math.min(natural, room);
-  const stretch = natural > 0 ? Math.max(0.01, Math.floor((wanted / natural) * 10000) / 100) : 100;
-  return { size, x, y, stretch };
+  if (natural <= 0) return { size, x, y, stretch: 100, spacing: 0 };
+  // Small differences go into character spacing, which leaves the reported
+  // font size exact. Large ones need horizontal scaling.
+  const spacing = (wanted - natural) / count;
+  if (count > 1 && Math.abs(spacing) <= size * 0.08) {
+    return { size, x, y, stretch: 100, spacing: Math.floor(spacing * 1000) / 1000 };
+  }
+  return { size, x, y, stretch: Math.max(0.01, Math.floor((wanted / natural) * 10000) / 100), spacing: 0 };
 }
 
 function textContent(texts, box, chars) {
@@ -233,8 +239,12 @@ function textContent(texts, box, chars) {
     const text = String(run.text || '');
     if (!text) return;
     let advance = 0;
-    for (const char of text) advance += chars.get(char.codePointAt(0))?.width ?? 1000;
-    const { size, x, y, stretch } = fitRun(run, box, advance);
+    let count = 0;
+    for (const char of text) {
+      advance += chars.get(char.codePointAt(0))?.width ?? 1000;
+      count++;
+    }
+    const { size, x, y, stretch, spacing } = fitRun(run, box, advance, count);
     const role = run.role === 'Code' ? 'Code' : 'P';
     lines.push(
       `/${role} << /MCID ${marks.length} >> BDC`,
@@ -243,6 +253,7 @@ function textContent(texts, box, chars) {
       '3 Tr',
       `/F1 ${size} Tf`,
       `${stretch} Tz`,
+      `${spacing} Tc`,
       `1 0 0 1 ${x} ${y} Tm`,
       `<${encodeText(text, chars)}> Tj`,
       'ET',
