@@ -3,8 +3,8 @@ import '/src/style.css';
 import '/src/preview.css';
 import { paginateArticle, paginateLoadedArticle, pageOverflow, normalizePageConfig } from '/src/articlePages.js';
 import { collectPageText } from '/src/pagePdf.js';
-import { resolveLocalImages, storeImage, waitForImages } from '/src/localImages.js';
-import { renderPageImage } from '/src/pageExport.js';
+import { holdLocalImages, resolveLocalImages, storeImage, waitForImages } from '/src/localImages.js';
+import { renderPageImage, renderPages } from '/src/pageExport.js';
 import { renderWeChatHtml, loadMathRenderer, loadCodeHighlighter } from '/src/wechatRenderer.js';
 import { DEFAULT_STYLE_STATE, THEME_PRESETS, CALLOUT_STYLES } from '/src/themes.js';
 import { scopePageCss } from '/src/articleSafety.js';
@@ -161,7 +161,144 @@ async function withLateClones(run) {
   }
 }
 
+const site = `http://127.0.0.1:${new URLSearchParams(location.search).get('site')}`;
+
+async function magenta(blob) {
+  const bitmap = await createImageBitmap(blob);
+  const canvas = Object.assign(document.createElement('canvas'), { width: bitmap.width, height: bitmap.height });
+  const context = canvas.getContext('2d');
+  context.drawImage(bitmap, 0, 0);
+  const { data } = context.getImageData(0, 0, canvas.width, canvas.height);
+  let count = 0;
+  for (let i = 0; i < data.length; i += 4) if (data[i] > 200 && data[i + 1] < 60 && data[i + 2] > 200) count++;
+  return count;
+}
+
 const checks = {
+  async remoteImages() {
+    const root = article(`![开放](${site}/open/one.svg)\n\n![受限](${site}/closed/two.svg)`);
+    document.body.append(root);
+    await loaded(root);
+    const png = { ...config, format: 'png' };
+    const { pages } = await paginateLoadedArticle(root, png);
+    root.remove();
+    const rendered = await renderPages(pages, png);
+    const missing = rendered.flatMap((page) => page.missing).map((item) => item.alt);
+    const problems = [];
+    if (missing.join() !== '受限') problems.push(`missing: ${missing.join()}`);
+    let drawn = 0;
+    for (const page of rendered) drawn += await magenta(page.blob);
+    if (drawn < 100000 || drawn > 140000) problems.push(`${drawn} pixels of the readable image`);
+    return problems;
+  },
+
+  async lateFonts() {
+    const bytes = await (await fetch('/src/fonts/NotoSansSC-Regular.ttf')).arrayBuffer();
+    const css = document.createElement('style');
+    const md = rep(60, (i) => `${mark('F', i)} 段落`).join('\n\n');
+    const small = { ...config, preset: 'custom', width: 480, height: 640, margin: 40 };
+    const lay = () => paginate(md, {}, small);
+    let round = 0;
+    const arrive = async () => {
+      const face = new FontFace(`Late${++round}`, bytes);
+      await face.loaded;
+      css.textContent = `.article-page-body::before { content: ""; display: block; height: ${round * 60}px; }`;
+      document.head.append(css);
+      document.fonts.add(face);
+    };
+    const problems = [];
+    try {
+      let pages = lay();
+      await arrive();
+      let again = 0;
+      const rendered = await renderPages(pages, small, { relayout: () => { again++; return lay(); } });
+      if (again !== 1) problems.push(`laid out again ${again} times`);
+      const text = rendered.flatMap((page) => page.texts).map((run) => run.text).join(' ');
+      if (!text.includes(mark('F', 60))) problems.push('text was lost');
+      // Fonts that keep arriving end in a slightly smaller page.
+      pages = lay();
+      await arrive();
+      again = 0;
+      await renderPages(pages.slice(0, 1), small, { relayout: async () => { again++; const next = lay(); await arrive(); return next.slice(0, 1); } });
+      if (again !== 2) problems.push(`gave up after ${again} layouts`);
+      // Growth that no font explains is still refused.
+      pages = lay();
+      css.textContent = `.article-page-body::before { content: ""; display: block; height: ${round * 60 + 60}px; }`;
+      await renderPages(pages, small, { relayout: lay }).then(() => problems.push('overflow was exported'), () => {});
+    } finally {
+      css.remove();
+    }
+    return problems;
+  },
+
+  tallRows() {
+    const lines = (prefix, n) => rep(n, (i) => `${mark(prefix, i)} 单元格内容`).join('<br>');
+    const table = (prefix, n, column) => `# 表\n\n| 甲 | 乙 | 丙 |\n| --- | --- | --- |\n| 短 | 短 | 短 |\n| ${[0, 1, 2].map((c) => (c === column ? lines(prefix, n) : '短')).join(' | ')} |\n| 短 | 短 | 短 |`;
+    return [
+      ...check(paginate(table('R', 120, 1)), 'R', 120),
+      ...check(paginate(table('U', 260, 0)), 'U', 260),
+      ...check(paginate(table('V', 200, 2)), 'V', 200),
+      ...check(paginate(`| 甲 | 乙 |\n| --- | --- |\n| ${rep(400, (i) => mark('X', i)).join(' 没有换行的说明 ')} | 短 |`), 'X', 400),
+    ];
+  },
+
+  cellFormulas() {
+    const sum = (n) => `$${rep(n, (i) => `b_{${i}}`).join('+')}$`;
+    const problems = [];
+    const cases = [
+      `| 公式 | 值 |\n| --- | --- |\n| ${sum(40)} | 标记 |`,
+      `| 名称 | 公式 | 说明 |\n| --- | --- | --- |\n| 求和 | 前文 ${sum(60)} 后文 | ${'较长的说明文字'.repeat(6)} |`,
+      `| ${sum(50)} | 乙 |\n| --- | --- |\n| 甲 | $x^2$ |`,
+      `| 甲 | 乙 |\n| --- | --- |\n${rep(50, (i) => `| ${i === 45 ? sum(50) : '短'} | 行${i} |`).join('\n')}`,
+    ];
+    for (const tableLayout of ['auto', 'fixed']) {
+      cases.forEach((md, i) => paginate(md, { tableLayout }).forEach((page) => mounted(page, (copy) => {
+        const right = copy.firstElementChild.getBoundingClientRect().right;
+        const formulas = copy.querySelectorAll('td svg, th svg');
+        if (!formulas.length && i < 3) problems.push(`case ${i}: no formula`);
+        for (const formula of formulas) {
+          const box = formula.getBoundingClientRect();
+          const cell = formula.closest('td, th').getBoundingClientRect();
+          if (box.width < 5 || box.right > cell.right + 1 || box.left < cell.left - 1 || cell.right > right + 1) {
+            problems.push(`${tableLayout} case ${i}: formula ${Math.round(box.left)}-${Math.round(box.right)} in cell ${Math.round(cell.left)}-${Math.round(cell.right)}`);
+          }
+        }
+      })));
+    }
+    return problems;
+  },
+
+  textMarkers() {
+    const md = `# 大标题\n\n## 小标题\n\n3. 第三\n4. 第四\n\n   续段\n\n- 圆点\n\n| 甲 | 乙 |\n| --- | --- |\n| 丙 | 丁 |`;
+    const runs = mounted(paginate(md)[0], (copy) => collectPageText(copy));
+    const problems = [];
+    const find = (text) => runs.find((run) => run.text === text);
+    for (const [text, tag] of [['大标题', 'H1'], ['小标题', 'H2'], ['甲', 'TH'], ['丁', 'TD'], ['3. 第三', undefined], ['4. 第四', undefined], ['续段', undefined], ['圆点', undefined]]) {
+      const run = find(text);
+      if (!run) problems.push(`no run "${text}" in ${runs.map((item) => item.text).join('|')}`);
+      else if (run.tag !== tag) problems.push(`${text} tagged ${run.tag}`);
+    }
+    const long = paginate(rep(80, (i) => `${i}. 项${i}`).join('\n')).flatMap((page) => mounted(page, (copy) => collectPageText(copy)));
+    if (!long.some((run) => run.text === '80. 项80')) problems.push('numbering broke across pages');
+    return problems;
+  },
+
+  async heldImages() {
+    const blob = await (await fetch(picture(200, 100))).blob();
+    const saved = await storeImage(new File([blob], 'held.png', { type: 'image/png' }));
+    const root = article(`![图](${saved.path})\n\n![缺](./assets/gone.png)`);
+    holdLocalImages(root);
+    const problems = [];
+    if (root.querySelector('img[src]')) problems.push('a stored path was left in src');
+    document.body.append(root);
+    const [missing] = await Promise.all([resolveLocalImages(root), resolveLocalImages(root)]);
+    await waitForImages(root);
+    if (missing.join() !== './assets/gone.png') problems.push(`missing: ${missing.join()}`);
+    if (root.querySelectorAll('img').length !== 1 || !root.querySelector('img')?.naturalWidth) problems.push('held image was lost');
+    root.remove();
+    return problems;
+  },
+
   async concurrentLookups() {
     const blob = await (await fetch(picture(800, 600))).blob();
     const saved = await Promise.all(rep(4, (i) => storeImage(new File([blob], `lookup-${i}.png`, { type: 'image/png' }))));

@@ -16,7 +16,7 @@ function openDb() {
     const request = indexedDB.open(DB, 1);
     request.onupgradeneeded = () => request.result.createObjectStore(STORE, { keyPath: 'path' });
     request.onsuccess = () => resolve(request.result);
-    request.onerror = () => reject(request.error);
+    request.onerror = () => reject(request.error || new Error('浏览器存储无法打开'));
   });
 }
 
@@ -26,7 +26,10 @@ function requestOf(mode, run) {
     const store = tx.objectStore(STORE);
     const request = run(store);
     tx.oncomplete = () => resolve(request?.result);
-    tx.onerror = () => reject(tx.error);
+    // During the error event the transaction often has no error of its own yet.
+    const fail = () => reject(request?.error || tx.error || new Error('浏览器存储读写中断'));
+    tx.onerror = fail;
+    tx.onabort = fail;
   }));
 }
 
@@ -58,7 +61,7 @@ export async function readAsset(path) {
 async function decode(file) {
   if (!TYPES.has(file.type)) throw new Error('只支持 JPEG、PNG 和 WebP');
   if (file.size > MAX_BYTES) throw new Error('图片超过 20 MB');
-  const bitmap = await createImageBitmap(file);
+  const bitmap = await createImageBitmap(file).catch(() => { throw new Error('图片已损坏或无法读取'); });
   const { width, height } = bitmap;
   bitmap.close();
   if (!width || !height) throw new Error('图片尺寸无效');
@@ -68,10 +71,16 @@ async function decode(file) {
 
 export async function storeImage(file) {
   const size = await decode(file);
-  const taken = new Set((await listAssets()).map((item) => item.name));
-  const name = safeAssetName(file.name || `image.${file.type.split('/')[1]}`, taken);
-  const record = { path: assetPath(name), name, type: file.type, blob: file, ...size, savedAt: Date.now() };
-  await requestOf('readwrite', (store) => store.put(record));
+  let record;
+  try {
+    const taken = new Set((await listAssets()).map((item) => item.name));
+    const name = safeAssetName(file.name || `image.${file.type.split('/')[1]}`, taken);
+    record = { path: assetPath(name), name, type: file.type, blob: file, ...size, savedAt: Date.now() };
+    await requestOf('readwrite', (store) => store.put(record));
+  } catch (error) {
+    console.warn('Image was not stored', error);
+    throw new Error(error?.name === 'QuotaExceededError' ? '浏览器存储空间已满，图片没有保存' : '图片没能存入浏览器存储，请检查存储空间或退出无痕模式后重试');
+  }
   urls.delete(record.path);
   return record;
 }
@@ -96,14 +105,36 @@ export function normalizeAssetRef(src) {
   return path.startsWith('assets/') ? `./${path}` : '';
 }
 
+function localRef(src) {
+  try {
+    return normalizeAssetRef(src);
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * Stored pictures have no file on the server. Take their path off before the
+ * article is shown, so the browser does not ask for it.
+ */
+export function holdLocalImages(root) {
+  for (const image of root.querySelectorAll('img')) {
+    const ref = localRef(image.getAttribute('src'));
+    if (!ref) continue;
+    image.dataset.asset = ref;
+    if (urls.has(ref)) image.setAttribute('src', urls.get(ref));
+    else image.removeAttribute('src');
+  }
+}
+
 /** Point local pictures at stored blobs. Missing files stay visible as a note. */
 export async function resolveLocalImages(root) {
   const missing = [];
   for (const image of root.querySelectorAll('img')) {
-    const ref = normalizeAssetRef(image.getAttribute('src'));
+    const ref = image.hasAttribute('src') ? localRef(image.getAttribute('src')) : image.dataset.asset;
     if (!ref) continue;
     image.dataset.asset = ref;
-    const url = await assetUrl(ref);
+    const url = await assetUrl(ref).catch(() => '');
     if (!url) {
       missing.push(ref);
       image.replaceWith(missingNote(image.ownerDocument, image.getAttribute('alt'), ref));
@@ -120,6 +151,7 @@ function missingNote(document, alt, path) {
   note.className = 'article-image-missing';
   note.setAttribute('role', 'note');
   note.textContent = `图片无法显示：${alt || path}`;
+  if (path) note.setAttribute('data-src', path);
   return note;
 }
 

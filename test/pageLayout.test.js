@@ -3,6 +3,7 @@
 // requires both. The pages report their results back to the test server.
 import assert from 'node:assert/strict';
 import { spawn, spawnSync } from 'node:child_process';
+import { createServer as createHttpServer } from 'node:http';
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -66,6 +67,28 @@ async function stop(child) {
   await Promise.race([exited, sleep(5000)]);
 }
 
+const PICTURE = '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300"><rect width="400" height="300" fill="#ff00ff"/></svg>';
+
+/** Another site. Only /open/ lets other origins read its pictures. */
+async function otherSite() {
+  const hits = new Map();
+  const server = createHttpServer((request, response) => {
+    const count = (hits.get(request.url) || 0) + 1;
+    hits.set(request.url, count);
+    const headers = { 'content-type': 'image/svg+xml', 'cache-control': 'no-store' };
+    if (!request.url.startsWith('/closed/')) headers['access-control-allow-origin'] = '*';
+    if (request.url.startsWith('/once/') && count > 1) {
+      response.writeHead(403, headers);
+      response.end();
+      return;
+    }
+    response.writeHead(200, headers);
+    response.end(PICTURE);
+  });
+  await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
+  return server;
+}
+
 async function inBrowser(browser, path, limit = 150000) {
   const { createServer } = await import('vite');
   const cache = mkdtempSync(join(tmpdir(), 'moyun-pages-'));
@@ -92,9 +115,11 @@ async function inBrowser(browser, path, limit = 150000) {
         // Stored photos have no file on the server, as on the published site.
         dev.middlewares.use('/assets', (request, response, next) => {
           if (!/^\/photo-/.test(request.url)) return next();
+          asked++;
           response.statusCode = 404;
           response.end('404');
         });
+        dev.middlewares.use('/__asked', (request, response) => response.end(String(asked)));
         dev.middlewares.use('/__results', (request, response) => {
           const chunks = [];
           request.on('data', (chunk) => chunks.push(chunk));
@@ -108,10 +133,12 @@ async function inBrowser(browser, path, limit = 150000) {
   });
   let child;
   let timer;
+  let asked = 0;
+  const site = await otherSite();
   try {
     await server.listen();
     browser.prepare?.(profile);
-    const url = `http://127.0.0.1:${server.httpServer.address().port}${path}`;
+    const url = `http://127.0.0.1:${server.httpServer.address().port}${path}?site=${site.address().port}`;
     child = spawn(browser.path, browser.args(profile, url), {
       stdio: 'ignore',
       detached: process.platform !== 'win32',
@@ -128,6 +155,8 @@ async function inBrowser(browser, path, limit = 150000) {
   } finally {
     clearTimeout(timer);
     if (child) await stop(child);
+    site.closeAllConnections?.();
+    site.close();
     server.httpServer?.closeAllConnections?.();
     await server.close();
     try { rmSync(cache, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }); } catch { /* The browser may still hold a file. */ }
@@ -135,8 +164,8 @@ async function inBrowser(browser, path, limit = 150000) {
 }
 
 const suites = [
-  { title: 'pages keep their content and layout', path: '/checks', least: 14 },
-  { title: 'repeated exports of a photo article stay complete', path: '/', least: 4 },
+  { title: 'pages keep their content and layout', path: '/checks', least: 20 },
+  { title: 'repeated exports of a photo article stay complete', path: '/', least: 9 },
 ];
 
 for (const browser of browsers) {

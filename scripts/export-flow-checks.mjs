@@ -29,7 +29,7 @@ async function exportWith(id) {
     return downloads[0];
   }, id, 60000);
   if ($('publish-modal').open) $('btn-close-modal').click();
-  return { name: file.name, blob: await file.blob };
+  return { name: file.name, blob: await file.blob, toast: $('toast-root').textContent };
 }
 
 async function photo(index) {
@@ -137,6 +137,116 @@ async function run() {
     (await createImageBitmap(blob)).close();
     if (!$('wechat-canvas-card').hidden) problems.push('export left page mode');
     return problems;
+  });
+  const site = `http://127.0.0.1:${new URLSearchParams(location.search).get('site')}`;
+  const toast = () => $('toast-root').textContent;
+  const openExport = () => { if (!$('publish-modal').open) $('btn-publish-modal').click(); };
+  const closeExport = () => { if ($('publish-modal').open) $('btn-close-modal').click(); };
+
+  await attempt('noStrayRequests', async () => {
+    const asked = Number(await (await fetch('/__asked')).text());
+    return asked ? [`${asked} requests for stored photos reached the server`] : [];
+  });
+
+  await attempt('unreadableImages', async () => {
+    const problems = [];
+    write(`# 外链\n\n![开放图](${site}/open/a.svg)\n\n![受限图](${site}/closed/b.svg)`);
+    await until(() => shown()[0]?.querySelectorAll('img').length === 2, 'remote images');
+    for (const id of ['modal-btn-export-pages-pdf', 'modal-btn-export-page', 'modal-btn-export-pages', 'modal-btn-export-pages-zip', 'modal-btn-export-poster']) {
+      const { toast: said } = await exportWith(id);
+      if (!said.includes('受限图') || !said.includes('b.svg') || !said.includes('「图片」')) problems.push(`${id}: ${said}`);
+      if (said.includes('开放图')) problems.push(`${id} blamed a readable image`);
+      for (const note of ['modal-export-warning', 'page-export-warning']) {
+        if ($(note).hidden || !$(note).textContent.includes('受限图')) problems.push(`${id}: ${note} is silent`);
+      }
+    }
+    if ($('btn-preview-pages').getAttribute('aria-pressed') !== 'true') problems.push('page mode is not marked as pressed');
+    write(`# 外链\n\n![开放图](${site}/open/a.svg)`);
+    await until(() => $('page-export-warning').hidden, 'the warning to clear');
+    const { toast: said } = await exportWith('modal-btn-export-pages-pdf');
+    if (!/^已导出 1 页 PDF$/.test(said.trim())) problems.push(`clean export said: ${said}`);
+    return problems;
+  });
+
+  await attempt('doubleClick', async () => {
+    downloads.length = 0;
+    openExport();
+    $('modal-btn-export-pages-pdf').click();
+    $('modal-btn-export-pages-pdf').click();
+    await until(() => downloads.length, 'a download');
+    await sleep(1500);
+    closeExport();
+    return downloads.length === 1 ? [] : [`${downloads.length} downloads`];
+  });
+
+  await attempt('lateFonts', async () => {
+    const css = Object.assign(document.createElement('style'), {});
+    // Stands in for a web font: text grows once the font has arrived.
+    const grow = () => { css.textContent = '.article-page-body p { padding-bottom: 6px !important; }'; document.head.append(css); };
+    write(`# 字体\n\n${Array.from({ length: 90 }, (_, i) => `第${i}段正文`).join('\n\n')}`);
+    await until(() => shown().length > 2 && shown()[0].textContent.includes('字体'), 'long pages');
+    await sleep(300);
+    const before = shown().length;
+    const bytes = await (await fetch('/src/fonts/NotoSansSC-Regular.ttf')).arrayBuffer();
+    const face = new FontFace('LateFont', bytes);
+    await face.loaded;
+    const watch = new MutationObserver(() => {
+      if (!document.querySelector('.article-page-mount')) return;
+      watch.disconnect();
+      grow();
+      document.fonts.add(face);
+    });
+    watch.observe(document.body, { childList: true });
+    try {
+      const count = await pdfPages((await exportWith('modal-btn-export-pages-pdf')).blob);
+      const problems = await inspect('after late fonts', count);
+      if (count <= before) problems.push(`${count} pages, ${before} before the font`);
+      return problems;
+    } finally {
+      watch.disconnect();
+      css.remove();
+    }
+  });
+
+  await attempt('titles', async () => {
+    const problems = [];
+    const title = () => $('active-doc-title').textContent;
+    write('只有正文');
+    await until(() => title() === '未命名文稿', 'the old title to go');
+    const sample = document.querySelector('[data-doc-id="duckdb-sql"]');
+    sample.click();
+    await until(() => $('md-editor-input').value.includes('DuckDB'), 'the sample');
+    if (!title().startsWith('五轮迭代')) problems.push(`sample is titled ${title()}`);
+    return problems;
+  });
+
+  await attempt('emptyArticle', async () => {
+    write('');
+    downloads.length = 0;
+    openExport();
+    $('modal-btn-export-pages-pdf').click();
+    await until(() => toast().includes('没有内容') || downloads.length, 'a refusal');
+    closeExport();
+    return downloads.length ? ['an empty article was exported'] : [];
+  });
+
+  await attempt('storageFailure', async () => {
+    const { put } = IDBObjectStore.prototype;
+    IDBObjectStore.prototype.put = function failingPut(...args) {
+      const request = put.apply(this, args);
+      this.transaction.abort();
+      return request;
+    };
+    try {
+      const files = new DataTransfer();
+      files.items.add(await photo(9));
+      picker.files = files.files;
+      picker.dispatchEvent(new Event('change', { bubbles: true }));
+      await until(() => toast().includes('存储'), 'a storage warning', 8000);
+      return [];
+    } finally {
+      IDBObjectStore.prototype.put = put;
+    }
   });
   return results;
 }

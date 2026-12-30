@@ -220,6 +220,30 @@ function splitBlocks(node, bottom, minimum) {
   return parts;
 }
 
+/** Keep the columns of a table the same on every page it continues on. */
+function lockColumns(table) {
+  if (table.hasAttribute('data-page-columns')) return;
+  const row = [...table.rows].find((item) => [...item.cells].every((cell) => cell.colSpan === 1));
+  if (!row?.cells.length || table.querySelector(':scope > colgroup')) return;
+  const width = table.getBoundingClientRect().width;
+  const widths = [...row.cells].map((cell) => cell.getBoundingClientRect().width);
+  const group = table.ownerDocument.createElement('colgroup');
+  for (const size of widths) {
+    const column = table.ownerDocument.createElement('col');
+    column.style.width = `${(size / width) * 100}%`;
+    group.append(column);
+  }
+  table.prepend(group);
+  if (table.caption) table.prepend(table.caption);
+  table.setAttribute('data-page-columns', '');
+  force(table, 'table-layout', 'fixed');
+  force(table, 'width', `${width}px`);
+  force(table, 'max-width', '100%');
+}
+
+// Height of the page being filled, so that a row taller than any page is known.
+let layoutLimit = Infinity;
+
 function splitTable(table, bottom) {
   const rows = [...table.tBodies].flatMap((body) => [...body.rows]);
   if (!rows.length) return null;
@@ -244,10 +268,18 @@ function splitTable(table, bottom) {
     if (table.tFoot) tail.append(table.tFoot.cloneNode(true));
     return { head, tail };
   };
-  if (count) return finish(rows.slice(0, count), rows.slice(count));
+  const next = rows[count].getBoundingClientRect();
+  // A row that fits on no page may as well start in the room left here.
+  const fill = count > 0 && next.height > layoutLimit && bottom - next.top >= Math.max(160, layoutLimit / 4);
+  if (count && !fill) return finish(rows.slice(0, count), rows.slice(count));
+  const before = rows.slice(0, count);
+  const unsplit = () => (count ? finish(before, rows.slice(count)) : null);
 
   // One row taller than the room left: continue each cell on the next page.
-  const row = rows[0];
+  const row = rows[count];
+  // Centred cells of a very tall row sit below the page. Start them at the top.
+  lockColumns(table);
+  for (const cell of row.cells) force(cell, 'vertical-align', 'top');
   const headRow = row.cloneNode(false);
   const tailRow = row.cloneNode(false);
   let moved = false;
@@ -260,13 +292,20 @@ function splitTable(table, bottom) {
       tailRow.append(cell.cloneNode(false));
       continue;
     }
-    const parts = splitLines(cell, room, 2);
-    if (!parts) return null;
+    let parts = splitLines(cell, room, 2);
+    if (!parts && lines.length && lines[0].bottom > room) {
+      // Nothing of this cell fits yet; it starts on the next page.
+      headRow.append(cell.cloneNode(false));
+      tailRow.append(cell.cloneNode(true));
+      continue;
+    }
+    if (!parts && !count && lines.length > 1) parts = splitLines(cell, room, 1);
+    if (!parts) return unsplit();
     headRow.append(parts.head);
     tailRow.append(parts.tail);
     moved = true;
   }
-  return moved ? finish([headRow], [tailRow, ...rows.slice(1)]) : null;
+  return moved ? finish([...before, headRow], [tailRow, ...rows.slice(count + 1)]) : unsplit();
 }
 
 /** Source lines of a code element as boundary points. */
@@ -433,17 +472,36 @@ function shrinkFonts(root, ratio) {
   });
 }
 
+function loosenFormula(formula) {
+  force(formula, 'max-width', '100%');
+  force(formula, 'height', 'auto');
+  force(formula, 'vertical-align', 'middle');
+}
+
+/** A cell grows with its formula, so formulas are fitted once the table has its width. */
+function fitCellFormulas(table) {
+  table.querySelectorAll('[role="math"] svg').forEach((formula) => {
+    const cell = formula.closest('td, th');
+    if (!cell) return;
+    const holder = formula.closest('[role="math"]');
+    const style = getComputedStyle(holder);
+    const room = Math.floor(contentWidth(cell) - px(style.marginLeft) - px(style.marginRight)
+      - px(style.paddingLeft) - px(style.paddingRight) - px(style.borderLeftWidth) - px(style.borderRightWidth));
+    const width = formula.getBoundingClientRect().width;
+    if (room <= 0 || width <= room + 0.5) return;
+    loosenFormula(formula);
+    force(formula, 'width', `${room}px`);
+  });
+}
+
 /** A page cannot scroll, so wide content is fitted before it is measured. */
 function fitWidth(root) {
   root.querySelectorAll('[role="math"] svg').forEach((formula) => {
+    if (formula.closest('td, th')) return;
     const host = formula.closest('.article-math') || formula.closest('p, li, td, th, div, section');
     if (!host) return;
     const room = contentWidth(host);
-    if (room > 0 && formula.getBoundingClientRect().width > room) {
-      force(formula, 'max-width', '100%');
-      force(formula, 'height', 'auto');
-      force(formula, 'vertical-align', 'middle');
-    }
+    if (room > 0 && formula.getBoundingClientRect().width > room) loosenFormula(formula);
   });
 
   root.querySelectorAll('table').forEach((table) => {
@@ -451,8 +509,35 @@ function fitWidth(root) {
     const host = table.parentElement;
     const room = contentWidth(host);
     const wide = () => table.getBoundingClientRect().width > room + 1;
-    if (room <= 0 || !wide()) return;
+    if (room <= 0) return;
+    if (!wide()) {
+      fitCellFormulas(table);
+      return;
+    }
     const cells = [...table.querySelectorAll('th, td')];
+    // Let columns with long formulas give way before anything else shrinks.
+    const share = room / Math.max(1, ...[...table.rows].map((row) => row.cells.length));
+    const long = [...table.querySelectorAll('[role="math"] svg')]
+      .filter((formula) => formula.getBoundingClientRect().width > share * 0.8);
+    const sizes = long.map((formula) => formula.getBoundingClientRect().width);
+    long.forEach(loosenFormula);
+    if (long.length && share >= 110 && !wide()) {
+      // Short columns beside a long formula keep their words on one line.
+      const caps = new Map();
+      for (const formula of long) {
+        const cell = formula.closest('td, th');
+        if (!cell || cell.colSpan > 1 || caps.has(cell.cellIndex)) continue;
+        const others = [...cell.parentElement.cells].filter((other) => other !== cell);
+        if (others.some((other) => long.some((item) => other.contains(item)))) continue;
+        const taken = others.reduce((total, other) => total + Math.min(other.getBoundingClientRect().width, share / 2), 0);
+        const edge = cell.getBoundingClientRect().width - contentWidth(cell);
+        caps.set(cell.cellIndex, Math.floor(Math.max(share, room - taken) - edge - 4));
+      }
+      long.forEach((formula, i) => {
+        const cap = caps.get(formula.closest('td, th')?.cellIndex);
+        if (cap > 0 && sizes[i] > cap) force(formula, 'width', `${cap}px`);
+      });
+    }
     cells.forEach((cell) => {
       force(cell, 'overflow-wrap', 'anywhere');
       force(cell, 'word-break', 'break-word');
@@ -475,6 +560,7 @@ function fitWidth(root) {
       force(table, 'width', '100%');
       force(table, 'min-width', '0');
     }
+    fitCellFormulas(table);
   });
 
   root.querySelectorAll('pre').forEach((pre) => {
@@ -604,6 +690,47 @@ export function pageOverflow(page, config) {
   return page.firstElementChild.getBoundingClientRect().height - pageContentHeight(config);
 }
 
+/** How many web fonts are in use. A change means text may wrap differently. */
+export function loadedFontCount(doc = document) {
+  let count = 0;
+  doc.fonts?.forEach((face) => { if (face.status === 'loaded') count++; });
+  return count;
+}
+
+const layoutFonts = new WeakMap();
+
+/** Whether web fonts arrived after `page` was laid out. */
+export function fontsChangedSince(page) {
+  return layoutFonts.has(page) && loadedFontCount(page.ownerDocument) !== layoutFonts.get(page);
+}
+
+/** Wait for pending web fonts, but not forever. */
+export async function settleFonts(limit = 3000) {
+  if (document.fonts?.status !== 'loading') return;
+  let timer;
+  await Promise.race([document.fonts.ready, new Promise((resolve) => { timer = setTimeout(resolve, limit); })]);
+  clearTimeout(timer);
+}
+
+/** Shrink the content of a mounted page a little, so that it fits again. */
+export function squeezePage(page, config) {
+  const body = page.firstElementChild;
+  const limit = pageContentHeight(config);
+  const box = body.getBoundingClientRect();
+  const style = getComputedStyle(body);
+  const inner = box.height - px(style.paddingTop) - px(style.paddingBottom) - px(style.borderTopWidth) - px(style.borderBottomWidth);
+  const ratio = Math.floor(((inner - (box.height - limit) - 2) / inner) * 1000) / 1000;
+  const holder = page.ownerDocument.createElement('div');
+  holder.style.display = 'flow-root';
+  holder.append(...body.childNodes);
+  body.append(holder);
+  const width = Math.ceil(holder.getBoundingClientRect().width);
+  const height = holder.getBoundingClientRect().height;
+  const frame = scaleBlock(holder, ratio, width, height);
+  frame.style.setProperty('width', `${Math.ceil(width * ratio)}px`);
+  frame.style.margin = '0 auto';
+}
+
 const IMAGE_KEY = 'data-page-image';
 const keyedImages = (root) => [...root.querySelectorAll(`img[${IMAGE_KEY}]`)];
 
@@ -692,8 +819,10 @@ export async function paginateLoadedArticle(article, rawConfig, options) {
 
 function layOut({ config, dark, source, host, column }) {
   const limit = pageContentHeight(config);
+  layoutLimit = limit;
   const pages = [];
   const images = keepLoadedImages(column);
+  const fonts = loadedFontCount(column.ownerDocument);
   try {
     const queue = flowBlocks(column);
     fitWidth(column);
@@ -796,6 +925,7 @@ function layOut({ config, dark, source, host, column }) {
     const { page: sheet, body } = pageShell(source, config, dark, index + 1, all.length);
     body.append(...nodes);
     images.clean(body);
+    layoutFonts.set(sheet, fonts);
     return sheet;
   });
   return { config, pages: built };

@@ -838,6 +838,23 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 :is(.modal-action-card, .delivery-file-label) strong { font: var(--type-body-strong); }
 :is(.modal-action-card, .delivery-file-label) span { font: var(--type-caption); }
 .delivery-note { margin: 0; color: var(--text-secondary); font: var(--type-caption); }
+.export-warning {
+  box-sizing: border-box;
+  max-width: 100%;
+  padding: var(--space-8) var(--space-12);
+  border: 1px solid var(--border-field);
+  border-radius: var(--radius-control);
+  background: var(--bg-control);
+  color: var(--text-primary);
+  font: var(--type-caption);
+  overflow-wrap: anywhere;
+}
+.export-warning[hidden] { display: none; }
+/* Take the width of the pages instead of widening the column. */
+#page-export-warning { align-self: stretch; contain: inline-size; }
+.export-warning strong { color: var(--text-danger); }
+.export-warning ul { margin: var(--space-4) 0; padding-left: var(--space-16); }
+.export-warning p { margin: 0; }
 .delivery-files h3 { margin: 0 0 var(--space-4); color: var(--text-strong); font: var(--type-body-strong); }
 .delivery-file {
   display: flex;
@@ -928,7 +945,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .mode-style .floating-up-btn { visibility: hidden; }
   /* One row of the controls used while styling. The rest, and the publishing
      notes, are one tap away under Preview. */
-  .mode-style :is(.publish-check, .preview-identity, .canvas-width-switcher, #btn-sim-chrome, #btn-zoom-fit) { display: none; }
+  .mode-style :is(.publish-check, #page-export-warning, .preview-identity, .canvas-width-switcher, #btn-sim-chrome, #btn-zoom-fit) { display: none; }
   .mode-style .preview-head {
     display: flex;
     justify-content: flex-start;

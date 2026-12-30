@@ -121,6 +121,30 @@ async function defaultFontBytes() {
   return fontBytesPromise;
 }
 
+// Longer mappings are dropped by some readers.
+const MOST_SPACES = 32;
+
+/**
+ * The units a run is written in. Some readers merge runs of spaces, but keep
+ * them when one code stands for the spaces and the character after them.
+ */
+export function runUnits(run) {
+  const text = String(run.text || '');
+  if (run.role !== 'Code') return [...text];
+  const units = [];
+  let from = 0;
+  for (const match of text.matchAll(/(?:^ +| {2,})[^\s]/gu)) {
+    units.push(...text.slice(from, match.index));
+    const chars = [...match[0]];
+    const last = chars.pop();
+    const extra = Math.max(0, chars.length - MOST_SPACES);
+    units.push(...chars.slice(0, extra), chars.slice(extra).join('') + last);
+    from = match.index + match[0].length;
+  }
+  units.push(...text.slice(from));
+  return units;
+}
+
 function buildEmbeddedFont(fontBytes, texts) {
   const font = createFont(fontBytes instanceof Uint8Array ? fontBytes : new Uint8Array(fontBytes));
   const subset = font.createSubset();
@@ -130,18 +154,23 @@ function buildEmbeddedFont(fontBytes, texts) {
   const glyphs = [0];
   const widths = [1000];
   const stand = subset.includeGlyph(font.glyphForCodePoint(0x20).id);
+  const glyphOf = (char) => {
+    const point = char.codePointAt(0);
+    const glyph = font.glyphForCodePoint(point);
+    const known = glyph.id !== 0 && glyph.advanceWidth > 0;
+    const zeroWidth = /[\p{M}\u200b-\u200d\u2060\ufe0f]/u.test(char);
+    const width = known ? pdfUnits(glyph.advanceWidth, font.unitsPerEm) : zeroWidth ? 10 : point > 0x2e7f ? 1000 : 600;
+    return { id: known ? subset.includeGlyph(glyph.id) : stand, width };
+  };
   for (const run of texts) {
-    for (const char of String(run.text || '')) {
-      const point = char.codePointAt(0);
-      if (chars.has(point)) continue;
-      const glyph = font.glyphForCodePoint(point);
-      const known = glyph.id !== 0 && glyph.advanceWidth > 0;
-      const zeroWidth = /[\p{M}\u200b-\u200d\u2060\ufe0f]/u.test(char);
-      const width = known ? pdfUnits(glyph.advanceWidth, font.unitsPerEm) : zeroWidth ? 10 : point > 0x2e7f ? 1000 : 600;
+    for (const unit of runUnits(run)) {
+      if (chars.has(unit)) continue;
+      const parts = [...unit].map(glyphOf);
+      const width = parts.reduce((total, part) => total + part.width, 0);
       const cid = glyphs.length;
-      glyphs.push(known ? subset.includeGlyph(glyph.id) : stand);
+      glyphs.push(parts.at(-1).id);
       widths.push(width);
-      chars.set(point, { cid, width });
+      chars.set(unit, { cid, width });
     }
   }
   const bytes = truetypeBytes(subset.encode());
@@ -184,7 +213,7 @@ function toUnicodeMap(chars) {
   for (let index = 0; index < entries.length; index += 100) {
     const slice = entries.slice(index, index + 100);
     lines.push(`${slice.length} beginbfchar`);
-    for (const [point, info] of slice) lines.push(`<${cidHex(info.cid)}> <${unicodeHex(point)}>`);
+    for (const [unit, info] of slice) lines.push(`<${cidHex(info.cid)}> <${[...unit].map((char) => unicodeHex(char.codePointAt(0))).join('')}>`);
     lines.push('endbfchar');
   }
   lines.push(
@@ -196,10 +225,10 @@ function toUnicodeMap(chars) {
   return ascii(lines.join('\n'));
 }
 
-function encodeText(text, chars) {
+function encodeText(units, chars) {
   let hex = '';
-  for (const char of String(text || '')) {
-    const info = chars.get(char.codePointAt(0));
+  for (const unit of units) {
+    const info = chars.get(unit);
     hex += cidHex(info ? info.cid : 0);
   }
   return hex;
@@ -235,17 +264,13 @@ function textContent(texts, box, chars) {
   if (!texts?.length) return { stream: '', marks: [] };
   const lines = [];
   const marks = [];
-  texts.forEach((run, index) => {
+  texts.forEach((run) => {
     const text = String(run.text || '');
     if (!text) return;
-    let advance = 0;
-    let count = 0;
-    for (const char of text) {
-      advance += chars.get(char.codePointAt(0))?.width ?? 1000;
-      count++;
-    }
-    const { size, x, y, stretch, spacing } = fitRun(run, box, advance, count);
-    const role = run.role === 'Code' ? 'Code' : 'P';
+    const units = runUnits(run);
+    const advance = units.reduce((total, unit) => total + (chars.get(unit)?.width ?? 1000), 0);
+    const { size, x, y, stretch, spacing } = fitRun(run, box, advance, units.length);
+    const role = run.role === 'Code' ? 'Code' : /^(?:H[1-6]|TH|TD)$/.test(run.tag || '') ? run.tag : 'P';
     lines.push(
       `/${role} << /MCID ${marks.length} >> BDC`,
       `/Span << /ActualText <${actualTextHex(text)}> >> BDC`,
@@ -255,12 +280,12 @@ function textContent(texts, box, chars) {
       `${stretch} Tz`,
       `${spacing} Tc`,
       `1 0 0 1 ${x} ${y} Tm`,
-      `<${encodeText(text, chars)}> Tj`,
+      `<${encodeText(units, chars)}> Tj`,
       'ET',
       'EMC',
       'EMC',
     );
-    marks.push({ role, index });
+    marks.push({ role, table: run.table, row: run.row, cell: run.cell });
   });
   return { stream: lines.join('\n'), marks };
 }
@@ -275,6 +300,51 @@ function blockOf(element, page, cache) {
     ? element : blockOf(element.parentElement, page, cache);
   cache.set(element, block);
   return block;
+}
+
+const ROMAN = [[1000, 'm'], [900, 'cm'], [500, 'd'], [400, 'cd'], [100, 'c'], [90, 'xc'], [50, 'l'], [40, 'xl'], [10, 'x'], [9, 'ix'], [5, 'v'], [4, 'iv'], [1, 'i']];
+
+function chineseNumber(n) {
+  const digits = '零一二三四五六七八九';
+  if (n < 10) return digits[n];
+  if (n < 100) return `${n < 20 ? '' : digits[Math.floor(n / 10)]}十${n % 10 ? digits[n % 10] : ''}`;
+  return String(n);
+}
+
+/** The marker the browser draws in front of an ordered list item. */
+export function listMarker(n, type) {
+  if (!type || type === 'none') return '';
+  if (/^(lower|upper)-(alpha|latin)$/.test(type) && n > 0) {
+    let letters = '';
+    for (let left = n; left > 0; left = Math.floor((left - 1) / 26)) letters = String.fromCharCode(97 + ((left - 1) % 26)) + letters;
+    return `${type.startsWith('upper') ? letters.toUpperCase() : letters}.`;
+  }
+  if (/^(lower|upper)-roman$/.test(type) && n > 0 && n < 4000) {
+    let roman = '';
+    let left = n;
+    for (const [value, sign] of ROMAN) for (; left >= value; left -= value) roman += sign;
+    return `${type.startsWith('upper') ? roman.toUpperCase() : roman}.`;
+  }
+  if (/cjk|chinese|japanese/.test(type) && n >= 0 && n < 100) return `${chineseNumber(n)}、`;
+  return `${n}.`;
+}
+
+function markerOf(item) {
+  const list = item.parentElement;
+  if (list?.localName !== 'ol') return '';
+  const style = getComputedStyle(item);
+  if (!/list-item/.test(style.display)) return '';
+  const items = [...list.children].filter((child) => child.localName === 'li');
+  const step = list.reversed ? -1 : 1;
+  const start = Number.parseInt(list.getAttribute('start'), 10);
+  let n = Number.isFinite(start) ? start : list.reversed ? items.length : 1;
+  for (const other of items) {
+    const own = Number.parseInt(other.getAttribute('value'), 10);
+    if (Number.isFinite(own)) n = own;
+    if (other === item) break;
+    n += step;
+  }
+  return listMarker(n, style.listStyleType);
 }
 
 /**
@@ -363,19 +433,47 @@ export function collectPageText(page, scale = 1) {
       flush();
       const middle = (box.top + box.bottom) / 2;
       const half = Math.min(box.bottom - box.top, size * 1.2) / 2;
-      lines.push({ text: label, size, role: 'P', ...box, base: { top: middle - half, bottom: middle + half } });
+      lines.push({ text: label, size, role: 'P', block: node, ...box, base: { top: middle - half, bottom: middle + half } });
       return;
     }
     const inner = node.localName === 'pre' ? 'Code' : role;
     const folded = node.localName === 'details' && !node.open;
+    const marker = node.localName === 'li' && role !== 'Code' ? markerOf(node) : '';
+    if (marker) flush();
+    const first = lines.length;
     for (const child of node.childNodes) {
       if (folded && child.localName !== 'summary') continue;
       walk(child, inner);
     }
     if (inner !== role) flush();
+    if (marker) {
+      const line = lines[first] || current;
+      if (line && line.role !== 'Code' && !line.marker) {
+        const lead = `${marker}${marker.endsWith('、') ? '' : ' '}`;
+        line.marker = true;
+        line.text = lead + line.text.trimStart();
+        line.left -= styleOf(node).size * (marker.length * 0.6 + 0.4);
+      }
+    }
   };
   for (const child of page.childNodes) walk(child, 'P');
   flush();
+
+  const ids = new Map();
+  const idOf = (node) => {
+    if (!ids.has(node)) ids.set(node, ids.size);
+    return ids.get(node);
+  };
+  const tagOf = (line) => {
+    if (line.role === 'Code' || !line.block) return {};
+    const cell = line.block.closest('td, th');
+    const table = cell?.closest('table');
+    if (table && page.contains(table)) {
+      return { tag: cell.localName.toUpperCase(), table: idOf(table), row: idOf(cell.parentElement), cell: idOf(cell) };
+    }
+    const heading = line.block.closest('h1, h2, h3, h4, h5, h6');
+    return heading ? { tag: heading.localName.toUpperCase() } : {};
+  };
 
   const runs = [];
   for (const line of lines) {
@@ -394,6 +492,7 @@ export function collectPageText(page, scale = 1) {
       width: Math.max(1, right - left) / scale,
       size: line.size / scale,
       role: line.role,
+      ...tagOf(line),
     });
   }
   return runs;
@@ -454,11 +553,35 @@ export async function pdfFromPageImages(images, config, options = {}) {
     sectIds.push(sectId);
 
     const drawn = font ? textContent(page.texts, box, font.chars) : { stream: '', marks: [] };
-    const markIds = drawn.marks.map((mark) => {
-      const id = add(ascii(''));
-      objects[id] = { mark, pageId, sectId, id };
-      return id;
+    const refs = (ids) => ids.map((id) => `${id} 0 R`).join(' ');
+    const groups = [];
+    const top = [];
+    const group = (role, parent, key) => {
+      const node = { id: add(null), role, parent: parent.id, key, kids: [], last: null };
+      parent.kids.push(node.id);
+      parent.last = node;
+      groups.push(node);
+      return node;
+    };
+    const within = (parent, role, key) => (parent.last?.role === role && parent.last.key === key ? parent.last : group(role, parent, key));
+    const sect = { id: sectId, kids: top, last: null };
+    const markIds = drawn.marks.map((mark, mcid) => {
+      const leaf = (role, parent) => {
+        const id = add(null);
+        objects[id] = ascii(`${id} 0 obj\n<< /Type /StructElem /S /${role} /P ${parent.id} 0 R /Pg ${pageId} 0 R /K ${mcid} >>\nendobj\n`);
+        parent.kids.push(id);
+        return id;
+      };
+      if (mark.role === 'TH' || mark.role === 'TD') {
+        const row = within(within(sect, 'Table', mark.table), 'TR', mark.row);
+        return leaf('P', within(row, mark.role, mark.cell));
+      }
+      sect.last = null;
+      return leaf(mark.role, sect);
     });
+    for (const node of groups) {
+      objects[node.id] = ascii(`${node.id} 0 obj\n<< /Type /StructElem /S /${node.role} /P ${node.parent} 0 R /Pg ${pageId} 0 R /K [${refs(node.kids)}] >>\nendobj\n`);
+    }
     parentNums.push(`${i} [${markIds.map((id) => `${id} 0 R`).join(' ')}]`);
 
     const content = ascii([
@@ -482,14 +605,8 @@ export async function pdfFromPageImages(images, config, options = {}) {
       page.bytes,
     );
     objects[sectId] = ascii(
-      `${sectId} 0 obj\n<< /Type /StructElem /S /Sect /P ${documentId} 0 R /Pg ${pageId} 0 R /K [${markIds.map((id) => `${id} 0 R`).join(' ')}] >>\nendobj\n`,
+      `${sectId} 0 obj\n<< /Type /StructElem /S /Sect /P ${documentId} 0 R /Pg ${pageId} 0 R /K [${refs(top)}] >>\nendobj\n`,
     );
-    markIds.forEach((id, mcid) => {
-      const mark = drawn.marks[mcid];
-      objects[id] = ascii(
-        `${id} 0 obj\n<< /Type /StructElem /S /${mark.role} /P ${sectId} 0 R /Pg ${pageId} 0 R /K ${mcid} >>\nendobj\n`,
-      );
-    });
   }
 
   objects[catalogId] = ascii(
