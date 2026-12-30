@@ -70,6 +70,9 @@ test('pdf keeps an invisible text layer for article copy', async () => {
   assert.match(text, /\/Marked true/);
   assert.match(text, /\/StructTreeRoot/);
   assert.doesNotMatch(text, /\/BaseFont \/MoyunText/);
+  const source = await import('node:fs').then(({ readFileSync }) => readFileSync(new URL('../src/pagePdf.js', import.meta.url), 'utf8'));
+  assert.match(source, /fonts\/NotoSansSC-Regular\.ttf/);
+  assert.doesNotMatch(source, /fonts\.googleapis\.com|fonts\.gstatic\.com/);
 });
 
 test('pdf text layer keeps code spaces for extractors', async () => {

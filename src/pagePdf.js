@@ -9,8 +9,7 @@ import { create as createFont } from 'fontkit';
 
 const encoder = new TextEncoder();
 const PX_TO_PT = 72 / 96;
-const FONT_CSS = 'https://fonts.googleapis.com/css2?family=Noto+Sans+SC:wght@400&display=swap';
-const FONT_TTF = 'https://fonts.gstatic.com/s/notosanssc/v41/k3kCo84MPvpLmixcA63oeAL7Iqp5IZJF9bmaG9_FnYw.ttf';
+const FONT_URL = new URL('./fonts/NotoSansSC-Regular.ttf', import.meta.url);
 const SKIP_TEXT = '[data-wechat-strip], .code-copy-btn, [aria-hidden="true"], [role="math"], svg, pre';
 
 let fontBytesPromise;
@@ -105,10 +104,13 @@ function pdfUnits(value, unitsPerEm) {
 async function defaultFontBytes() {
   if (!fontBytesPromise) {
     fontBytesPromise = (async () => {
-      const css = await fetch(FONT_CSS).then((response) => (response.ok ? response.text() : '')).catch(() => '');
-      const url = /url\((https:\/\/fonts\.gstatic\.com\/[^)]+\.(?:ttf|otf))\)/.exec(css)?.[1] || FONT_TTF;
-      const response = await fetch(url);
-      if (!response.ok) throw new Error('PDF 字体下载失败');
+      if (FONT_URL.protocol === 'file:') {
+        const { readFile } = await import('node:fs/promises');
+        const { fileURLToPath } = await import('node:url');
+        return new Uint8Array(await readFile(fileURLToPath(FONT_URL)));
+      }
+      const response = await fetch(FONT_URL);
+      if (!response.ok) throw new Error('PDF 字体读取失败');
       return new Uint8Array(await response.arrayBuffer());
     })().catch((error) => {
       fontBytesPromise = null;
