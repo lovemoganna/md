@@ -1,4 +1,4 @@
-import { pagePixels, scalePage } from './articlePages.js';
+import { pagePixels } from './articlePages.js';
 import { collectPageText } from './pagePdf.js';
 
 const LINKEDIN_BYTES = 5 * 1024 * 1024;
@@ -9,18 +9,19 @@ function canvasBlob(canvas, type, quality) {
   });
 }
 
-async function drawPage(page, background) {
+// The layout stays at page size; only the raster is scaled.
+async function drawPage(page, background, pixels) {
   const { domToCanvas } = await import('modern-screenshot');
   const source = await domToCanvas(page, {
-    scale: 1,
+    scale: pixels.scale,
     backgroundColor: background,
     width: page.offsetWidth,
     height: page.offsetHeight,
     features: { copyScrollbar: false },
   });
   const canvas = document.createElement('canvas');
-  canvas.width = page.offsetWidth;
-  canvas.height = page.offsetHeight;
+  canvas.width = pixels.width;
+  canvas.height = pixels.height;
   const context = canvas.getContext('2d', { colorSpace: 'srgb' });
   context.fillStyle = background;
   context.fillRect(0, 0, canvas.width, canvas.height);
@@ -30,13 +31,14 @@ async function drawPage(page, background) {
 
 export async function renderPageImage(page, config) {
   const pixels = pagePixels(config);
-  const drawn = scalePage(page, pixels.scale);
+  const drawn = page.cloneNode(true);
   const mount = document.createElement('div');
-  mount.className = 'poster-export-mount';
+  mount.className = 'poster-export-mount article-page-mount';
   mount.append(drawn);
   document.body.append(mount);
   try {
-    const canvas = await drawPage(drawn, config.background);
+    const texts = collectPageText(drawn);
+    const canvas = await drawPage(drawn, config.background, pixels);
     if (canvas.width !== pixels.width || canvas.height !== pixels.height) {
       throw new Error(`导出尺寸是 ${canvas.width}×${canvas.height}，目标是 ${pixels.width}×${pixels.height}`);
     }
@@ -51,7 +53,7 @@ export async function renderPageImage(page, config) {
         adjusted = true;
       }
     }
-    return { blob, quality, adjusted, overLimit: blob.size > LINKEDIN_BYTES, width: canvas.width, height: canvas.height, texts: collectPageText(drawn, pixels.scale) };
+    return { blob, quality, adjusted, overLimit: blob.size > LINKEDIN_BYTES, width: canvas.width, height: canvas.height, texts };
   } finally {
     mount.remove();
   }

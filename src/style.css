@@ -919,6 +919,11 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .component-nav { display: none; }
   .component-picker { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; gap: var(--space-10); }
 }
+/* Narrow phones keep only the zoom row above the article while styling. */
+@media (max-width: 374px) and (max-height: 760px) {
+  .mode-style :is(.preview-mode-switchers, .env-sim-switcher) { display: none; }
+  .mode-style .publish-check { padding-block: var(--space-4); }
+}
 /* A small, short window has no room for the fixed rows, so the whole sheet scrolls. */
 @media (max-width: 567px) and (max-height: 560px) {
   .style-drawer { display: block; overflow-y: auto; scroll-padding-top: calc(var(--bar-height) + var(--space-8)); }
@@ -939,7 +944,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
     border-radius: 0;
     box-shadow: none;
   }
-  .mode-style :is(.preview-head, .proof-info) { padding-inline: var(--space-6); }
+  .mode-style .preview-head { display: none; }
+  .mode-style :is(.proof-info, .publish-check) { padding: var(--space-4) var(--space-6); }
   .style-drawer :is(.pane-head, .style-drawer-scroll) { padding-inline: var(--space-12); }
   .mode-style .preview-scroll-container { padding-bottom: var(--space-32); }
   .mode-style .floating-up-btn { visibility: visible; }

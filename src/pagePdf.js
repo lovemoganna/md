@@ -6,11 +6,12 @@
  */
 
 import { create as createFont } from 'fontkit';
+import { sameLine, textSegments, unionBox } from './textLines.js';
 
 const encoder = new TextEncoder();
 const PX_TO_PT = 72 / 96;
 const FONT_URL = new URL('./fonts/NotoSansSC-Regular.ttf', import.meta.url);
-const SKIP_TEXT = '[data-wechat-strip], .code-copy-btn, [aria-hidden="true"], [role="math"], svg, pre';
+const SKIP_TEXT = '[data-wechat-strip], [data-code-line-number], .code-copy-btn, [aria-hidden="true"], svg, style, script, template, noscript';
 
 let fontBytesPromise;
 
@@ -124,27 +125,37 @@ function buildEmbeddedFont(fontBytes, texts) {
   const font = createFont(fontBytes instanceof Uint8Array ? fontBytes : new Uint8Array(fontBytes));
   const subset = font.createSubset();
   const chars = new Map();
+  // Every character gets its own code, also when the font has no glyph for it
+  // or shares one glyph, so readers recover each character from ToUnicode.
+  const glyphs = [0];
+  const widths = [1000];
+  const stand = subset.includeGlyph(font.glyphForCodePoint(0x20).id);
   for (const run of texts) {
     for (const char of String(run.text || '')) {
       const point = char.codePointAt(0);
       if (chars.has(point)) continue;
       const glyph = font.glyphForCodePoint(point);
-      chars.set(point, {
-        cid: subset.includeGlyph(glyph.id),
-        width: pdfUnits(glyph.advanceWidth, font.unitsPerEm),
-      });
+      const known = glyph.id !== 0 && glyph.advanceWidth > 0;
+      const zeroWidth = /[\p{M}\u200b-\u200d\u2060\ufe0f]/u.test(char);
+      const width = known ? pdfUnits(glyph.advanceWidth, font.unitsPerEm) : zeroWidth ? 10 : point > 0x2e7f ? 1000 : 600;
+      const cid = glyphs.length;
+      glyphs.push(known ? subset.includeGlyph(glyph.id) : stand);
+      widths.push(width);
+      chars.set(point, { cid, width });
     }
   }
   const bytes = truetypeBytes(subset.encode());
-  const widths = Array.from({ length: subset.glyphs.length }, (_, cid) => {
-    const glyph = font.getGlyph(subset.glyphs[cid]);
-    return pdfUnits(glyph.advanceWidth, font.unitsPerEm);
+  const glyphMap = new Uint8Array(glyphs.length * 2);
+  glyphs.forEach((gid, cid) => {
+    glyphMap[cid * 2] = gid >> 8;
+    glyphMap[cid * 2 + 1] = gid & 0xff;
   });
   const box = font.bbox || { minX: 0, minY: 0, maxX: font.unitsPerEm, maxY: font.unitsPerEm };
   return {
     bytes,
     chars,
     widths,
+    glyphMap,
     name: `MOYUNS+${pdfName(font.postscriptName || font.familyName || 'NotoSansSC')}`,
     ascent: pdfUnits(font.ascent, font.unitsPerEm),
     descent: pdfUnits(font.descent, font.unitsPerEm),
@@ -200,6 +211,20 @@ function actualTextHex(text) {
   return hex;
 }
 
+const round = (value) => Math.round(value * 100) / 100;
+
+/** Place one run so that it covers its rendered width and stays on the page. */
+export function fitRun(run, box, advance) {
+  const size = Math.min(box.height, Math.max(1, pt(run.size || 15)));
+  const x = Math.min(Math.max(0, pt(run.x || 0)), Math.max(0, box.width - 1));
+  const y = Math.min(Math.max(0, round(box.height - pt(run.y || 0))), box.height);
+  const natural = (advance / 1000) * size;
+  const room = box.width - x;
+  const wanted = run.width > 0 ? Math.min(pt(run.width), room) : Math.min(natural, room);
+  const stretch = natural > 0 ? Math.max(0.01, Math.floor((wanted / natural) * 10000) / 100) : 100;
+  return { size, x, y, stretch };
+}
+
 function textContent(texts, box, chars) {
   if (!texts?.length) return { stream: '', marks: [] };
   const lines = [];
@@ -207,9 +232,9 @@ function textContent(texts, box, chars) {
   texts.forEach((run, index) => {
     const text = String(run.text || '');
     if (!text) return;
-    const size = Math.max(1, pt(run.size || 15));
-    const x = pt(run.x || 0);
-    const y = Math.round((box.height - pt(run.y || 0)) * 100) / 100;
+    let advance = 0;
+    for (const char of text) advance += chars.get(char.codePointAt(0))?.width ?? 1000;
+    const { size, x, y, stretch } = fitRun(run, box, advance);
     const role = run.role === 'Code' ? 'Code' : 'P';
     lines.push(
       `/${role} << /MCID ${marks.length} >> BDC`,
@@ -217,6 +242,7 @@ function textContent(texts, box, chars) {
       'BT',
       '3 Tr',
       `/F1 ${size} Tf`,
+      `${stretch} Tz`,
       `1 0 0 1 ${x} ${y} Tm`,
       `<${encodeText(text, chars)}> Tj`,
       'ET',
@@ -228,120 +254,138 @@ function textContent(texts, box, chars) {
   return { stream: lines.join('\n'), marks };
 }
 
-function unionRect(rects) {
-  const boxes = [...rects].filter((rect) => rect.width || rect.height);
-  if (!boxes.length) return null;
-  return {
-    left: Math.min(...boxes.map((rect) => rect.left)),
-    top: Math.min(...boxes.map((rect) => rect.top)),
-    right: Math.max(...boxes.map((rect) => rect.right)),
-    bottom: Math.max(...boxes.map((rect) => rect.bottom)),
-    width: Math.max(...boxes.map((rect) => rect.right)) - Math.min(...boxes.map((rect) => rect.left)),
-    height: Math.max(...boxes.map((rect) => rect.bottom)) - Math.min(...boxes.map((rect) => rect.top)),
+const BLOCK_TAGS = 'p, li, td, th, h1, h2, h3, h4, h5, h6, div, section, blockquote, figcaption, summary, dt, dd, pre, figure, details';
+
+function blockOf(element, page, cache) {
+  if (!element || element === page) return page;
+  if (cache.has(element)) return cache.get(element);
+  const display = getComputedStyle(element).display;
+  const block = element.matches(BLOCK_TAGS) || /^(block|flex|grid|list-item|table|flow-root)/.test(display)
+    ? element : blockOf(element.parentElement, page, cache);
+  cache.set(element, block);
+  return block;
+}
+
+/**
+ * One run for every rendered line, in reading order, with the position and
+ * width that line has on the page.
+ */
+export function collectPageText(page, scale = 1) {
+  const pageBox = page.getBoundingClientRect();
+  const lines = [];
+  const blocks = new Map();
+  const styles = new Map();
+  const styleOf = (element) => {
+    if (!styles.has(element)) {
+      const style = getComputedStyle(element);
+      const frame = element.closest('[data-page-scaled]')?.firstElementChild;
+      const zoom = frame?.offsetWidth ? frame.getBoundingClientRect().width / frame.offsetWidth : 1;
+      styles.set(element, {
+        size: (parseFloat(style.fontSize) || 0) * zoom,
+        keep: /pre|break-spaces/.test(style.whiteSpace) || style.whiteSpaceCollapse === 'preserve',
+        hidden: style.display === 'none' || style.visibility === 'hidden' || style.visibility === 'collapse',
+      });
+    }
+    return styles.get(element);
   };
-}
+  let current = null;
+  const flush = () => {
+    if (current) lines.push(current);
+    current = null;
+  };
+  const add = (text, box, size, block, role) => {
+    if (current && current.block === block && sameLine(current, box) && box.left >= current.right - size) {
+      const gap = box.left - current.right;
+      if (gap <= size * 3) {
+        const spacer = role === 'P' && gap > size * 0.35 && !/\s$/.test(current.text) && !/^\s/.test(text) ? ' ' : '';
+        current.text += spacer + text;
+        if (size > current.size) {
+          current.size = size;
+          current.base = box;
+        }
+        current.left = Math.min(current.left, box.left);
+        current.right = Math.max(current.right, box.right);
+        current.top = Math.min(current.top, box.top);
+        current.bottom = Math.max(current.bottom, box.bottom);
+        return;
+      }
+    }
+    flush();
+    current = { text, size, block, role, base: box, left: box.left, right: box.right, top: box.top, bottom: box.bottom };
+  };
 
-function nodeRect(node) {
-  const range = node.ownerDocument.createRange();
-  range.selectNodeContents(node);
-  return unionRect(range.getClientRects());
-}
-
-function visibleRect(rect, pageBox) {
-  return rect && rect.bottom > pageBox.top && rect.top < pageBox.bottom && (rect.width || rect.height);
-}
-
-function pushRun(runs, text, rect, size, pageBox, scale, role) {
-  if (text == null || text === '' || !visibleRect(rect, pageBox)) return;
-  runs.push({
-    text: String(text).replace(/\u00a0/g, ' '),
-    x: (rect.left - pageBox.left) / scale,
-    y: (rect.bottom - pageBox.top) / scale,
-    size: size / scale,
-    role,
-  });
-}
-
-function collectCodeLines(pre, pageBox, scale, runs) {
-  const code = pre.querySelector('code') || pre;
-  const size = parseFloat(getComputedStyle(code).fontSize) || 13;
-  const lines = [{ text: '', rects: [] }];
-  const walk = (node) => {
+  const walk = (node, role) => {
     if (node.nodeType === 3) {
-      const parts = node.nodeValue.split('\n');
+      const value = node.nodeValue;
+      const parent = node.parentElement;
+      if (!value || !parent) return;
+      const style = styleOf(parent);
+      if (style.hidden || !style.size) return;
+      const block = blockOf(parent, page, blocks);
+      const parts = role === 'Code' || style.keep ? value.split('\n') : [value];
       let offset = 0;
       parts.forEach((part, index) => {
         if (index) {
-          lines.push({ text: '', rects: [] });
+          flush();
           offset += 1;
         }
-        if (part) {
-          lines.at(-1).text += part;
-          const range = node.ownerDocument.createRange();
-          range.setStart(node, offset);
-          range.setEnd(node, offset + part.length);
-          lines.at(-1).rects.push(...range.getClientRects());
+        for (const piece of textSegments(node, offset, offset + part.length)) {
+          let text = value.slice(piece.start, piece.end).replace(/\u00a0/g, ' ');
+          if (!style.keep) text = text.replace(/[ \t\r\n\f]+/g, ' ');
+          add(text, piece, style.size, block, role);
         }
         offset += part.length;
       });
       return;
     }
-    if (node.nodeName === 'BR') {
-      lines.push({ text: '', rects: [] });
+    if (node.nodeType !== 1 || node.matches(SKIP_TEXT)) return;
+    if (styleOf(node).hidden) return;
+    if (node.localName === 'br') {
+      flush();
       return;
     }
-    if (node.nodeType === 1 && node.matches('[data-code-line-number]')) return;
-    for (const child of node.childNodes) walk(child);
+    if (node.matches('[role="math"]')) {
+      const label = (node.getAttribute('aria-label') || node.textContent || '').replace(/\s+/g, ' ').trim();
+      const box = unionBox([(node.querySelector('svg') || node).getBoundingClientRect()]);
+      if (!label || !box) return;
+      const size = styleOf(node).size || 15;
+      flush();
+      const middle = (box.top + box.bottom) / 2;
+      const half = Math.min(box.bottom - box.top, size * 1.2) / 2;
+      lines.push({ text: label, size, role: 'P', ...box, base: { top: middle - half, bottom: middle + half } });
+      return;
+    }
+    const inner = node.localName === 'pre' ? 'Code' : role;
+    const folded = node.localName === 'details' && !node.open;
+    for (const child of node.childNodes) {
+      if (folded && child.localName !== 'summary') continue;
+      walk(child, inner);
+    }
+    if (inner !== role) flush();
   };
-  walk(code);
-  for (const line of lines) {
-    const rect = unionRect(line.rects);
-    if (!line.text && !rect) continue;
-    pushRun(runs, line.text || ' ', rect || pre.getBoundingClientRect(), size, pageBox, scale, 'Code');
-  }
-}
+  for (const child of page.childNodes) walk(child, 'P');
+  flush();
 
-export function collectPageText(page, scale = 1) {
-  const pageBox = page.getBoundingClientRect();
   const runs = [];
-  const walker = page.ownerDocument.createTreeWalker(page, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT);
-  while (walker.nextNode()) {
-    const node = walker.currentNode;
-    if (node.nodeType === 1) {
-      if (node.matches('[role="math"]')) {
-        const label = node.getAttribute('aria-label') || node.textContent || '';
-        const rect = node.getBoundingClientRect();
-        if (label.trim() && rect.height) {
-          pushRun(runs, label, rect, parseFloat(getComputedStyle(node).fontSize) || 15, pageBox, scale, 'P');
-        }
-        continue;
-      }
-      if (node.matches('pre')) {
-        collectCodeLines(node, pageBox, scale, runs);
-      }
-      continue;
-    }
-    if (!node.nodeValue || node.parentElement?.closest(SKIP_TEXT)) continue;
-    const rect = nodeRect(node);
-    if (!rect) continue;
-    const size = parseFloat(getComputedStyle(node.parentElement).fontSize) || 15;
-    const last = runs.at(-1);
-    const sameLine = last
-      && last.role === 'P'
-      && Math.abs((last.y * scale + pageBox.top) - rect.bottom) < Math.max(3, size * 0.45)
-      && rect.left + 1 >= (last.x * scale + pageBox.left);
-    if (sameLine && !node.parentElement.closest('td, th')) {
-      const gap = rect.left - (last._right ?? rect.left);
-      const spacer = gap > size * 0.35 && !/\s$/.test(last.text) && !/^\s/.test(node.nodeValue) ? ' ' : '';
-      last.text += spacer + node.nodeValue.replace(/\u00a0/g, ' ');
-      last._right = rect.right;
-      last.y = Math.max(last.y, (rect.bottom - pageBox.top) / scale);
-      continue;
-    }
-    pushRun(runs, node.nodeValue, rect, size, pageBox, scale, 'P');
-    runs.at(-1)._right = rect.right;
+  for (const line of lines) {
+    const text = line.role === 'Code' ? line.text.replace(/\t/g, '    ').trimEnd() : line.text.trim();
+    if (!text.trim()) continue;
+    if (line.bottom <= pageBox.top || line.top >= pageBox.bottom) continue;
+    if (line.right < pageBox.left || line.left >= pageBox.right) continue;
+    const left = Math.max(line.left, pageBox.left);
+    const right = Math.min(line.right, pageBox.right);
+    // The baseline sits a little above the bottom of the glyph box.
+    const baseline = line.base.bottom - (line.base.bottom - line.base.top) * 0.2;
+    runs.push({
+      text,
+      x: (left - pageBox.left) / scale,
+      y: (Math.min(baseline, pageBox.bottom) - pageBox.top) / scale,
+      width: Math.max(1, right - left) / scale,
+      size: line.size / scale,
+      role: line.role,
+    });
   }
-  return runs.map(({ _right, ...run }) => run);
+  return runs;
 }
 
 function streamObject(id, dict, data) {
@@ -380,6 +424,7 @@ export async function pdfFromPageImages(images, config, options = {}) {
   const descriptorId = font ? add(null) : 0;
   const unicodeId = font ? add(null) : 0;
   const fontFileId = font ? add(null) : 0;
+  const glyphMapId = font ? add(null) : 0;
   const structId = add(null);
   const parentTreeId = add(null);
   const documentId = add(null);
@@ -458,8 +503,9 @@ export async function pdfFromPageImages(images, config, options = {}) {
       `${fontId} 0 obj\n<< /Type /Font /Subtype /Type0 /BaseFont /${font.name} /Encoding /Identity-H /DescendantFonts [${cidId} 0 R] /ToUnicode ${unicodeId} 0 R >>\nendobj\n`,
     );
     objects[cidId] = ascii(
-      `${cidId} 0 obj\n<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${font.name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /DW 1000 /W [0 [${font.widths.join(' ')}]] /CIDToGIDMap /Identity >>\nendobj\n`,
+      `${cidId} 0 obj\n<< /Type /Font /Subtype /CIDFontType2 /BaseFont /${font.name} /CIDSystemInfo << /Registry (Adobe) /Ordering (Identity) /Supplement 0 >> /FontDescriptor ${descriptorId} 0 R /DW 1000 /W [0 [${font.widths.join(' ')}]] /CIDToGIDMap ${glyphMapId} 0 R >>\nendobj\n`,
     );
+    objects[glyphMapId] = streamObject(glyphMapId, `<< /Length ${font.glyphMap.length} >>`, font.glyphMap);
     objects[descriptorId] = ascii(
       `${descriptorId} 0 obj\n<< /Type /FontDescriptor /FontName /${font.name} /Flags 4 /FontBBox [${font.bbox.join(' ')}] /ItalicAngle 0 /Ascent ${font.ascent} /Descent ${font.descent} /CapHeight ${font.ascent} /StemV 80 /FontFile2 ${fontFileId} 0 R >>\nendobj\n`,
     );

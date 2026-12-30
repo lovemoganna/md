@@ -83,3 +83,13 @@ export function scopeCustomCss(css) {
   lastScopedCss = wrap(contained ? adapted : parseRules(adapted).map((rule) => rule.cssText).join('\n'));
   return lastScopedCss;
 }
+
+/** The same custom CSS, applied to the pages that are previewed and exported. */
+export function scopePageCss(css) {
+  const scoped = scopeCustomCss(css);
+  if (!scoped) return '';
+  const rules = scoped.replace(/#wechat-article-root(?![\w-])/g, ':is(#wechat-article-root, .article-page-body)');
+  if (rules.startsWith(`@scope (${PREVIEW})`)) return rules.replace(PREVIEW, '.article-page');
+  if (rules.startsWith(`${PREVIEW} {`)) return rules.replace(PREVIEW, '.article-page');
+  return rules;
+}

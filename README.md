@@ -11,7 +11,7 @@ npm ci
 npm run dev
 ```
 
-`npm test` 运行渲染回归和设计令牌检查，`npm run build` 生成静态站点。向主分支推送通过测试的版本后，GitHub Actions 会发布到 GitHub Pages。
+`npm test` 运行渲染回归和设计令牌检查，并在本机有 Chrome 时检查分页与 PDF 文字层（CI 中需设置 `PAGE_LAYOUT_TEST=1`），`npm run build` 生成静态站点。向主分支推送通过测试的版本后，GitHub Actions 会发布到 GitHub Pages。
 
 修改界面前先看 [DESIGN.md](DESIGN.md)。构建后运行 `npm run audit:ui`，会用本机 Chrome 检查各个界面状态。
 

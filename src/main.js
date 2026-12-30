@@ -36,7 +36,7 @@ import { useWeChatCodeSnippets, prepareCodeCards, appendExternalLinkReferences, 
 import { mergeStyle, normalizedArticleScale } from './styleState.js';
 import { preparePosterFonts } from './posterFonts.js';
 import { createDocStore, editTime, mergeDrafts } from './docStore.js';
-import { sanitizeArticle, scopeCustomCss } from './articleSafety.js';
+import { sanitizeArticle, scopeCustomCss, scopePageCss } from './articleSafety.js';
 import { decodeText } from './textDecoding.js';
 import { DEFAULT_PAGE_CONFIG, normalizePageConfig, pagePixels, paginateArticle } from './articlePages.js';
 import { referencedAssets, resolveLocalImages, storeImage, waitForImages, readAsset, assetUrl } from './localImages.js';
@@ -2067,6 +2067,7 @@ function bindEvents() {
     state.simDark = !state.simDark;
     dom.btnSimDark.classList.toggle('active', state.simDark);
     updateCanvasSimulationClasses();
+    schedulePagePreview();
   });
 
   // Top-right Copy / Publish / Style drawer buttons
@@ -2572,6 +2573,7 @@ function bindEvents() {
     state.style.customCss = dom.customCssInput.value;
     dom.customCssTag.textContent = scopeCustomCss(state.style.customCss);
     scheduleContrastCheck();
+    schedulePagePreview();
     syncProofInfo(state.style);
     persistState();
   });
@@ -3120,6 +3122,9 @@ async function refreshPages() {
   if (!article) return;
   const missing = await resolveLocalImages(article);
   await waitForImages(article);
+  if (pageMode && document.fonts?.status === 'loading') {
+    await Promise.race([document.fonts.ready, new Promise((resolve) => setTimeout(resolve, 3000))]);
+  }
   if (job !== pageJob) return;
   if (missing.length) showToast(`有 ${missing.length} 张本地图片找不到，已在原文位置标明`);
   const card = document.getElementById('wechat-canvas-card');
@@ -3128,7 +3133,14 @@ async function refreshPages() {
   preview.hidden = !pageMode;
   if (!pageMode) return;
   pageConfig = normalizePageConfig({ ...pageConfig, background: state.simDark ? '#191919' : '#FFFFFF' });
-  const result = paginateArticle(article, pageConfig);
+  const pageCss = scopePageCss((state.beforeProof ? state.proofBaseline : state.style).customCss);
+  let pageCssTag = document.getElementById('page-custom-css-tag');
+  if (!pageCssTag) {
+    pageCssTag = Object.assign(document.createElement('style'), { id: 'page-custom-css-tag' });
+    dom.customCssTag.after(pageCssTag);
+  }
+  if (pageCssTag.textContent !== pageCss) pageCssTag.textContent = pageCss;
+  const result = paginateArticle(article, pageConfig, { dark: Boolean(state.simDark), customCss: Boolean(pageCss) });
   pageNodes = result.pages;
   pageIndex = Math.min(pageIndex, pageNodes.length - 1);
   const stage = document.getElementById('page-preview-stage');
@@ -3244,44 +3256,59 @@ async function readyPages() {
     document.getElementById('btn-preview-pages').classList.add('active');
     document.getElementById('btn-preview-flow').classList.remove('active');
   }
-  await refreshPages();
+  clearTimeout(pageTimer);
+  let job;
+  do {
+    const pending = refreshPages();
+    job = pageJob;
+    await pending;
+  } while (job !== pageJob && pageMode);
   return pageNodes;
 }
 
 async function exportPages(mode) {
-  const pages = await readyPages();
-  if (!pages?.length) return;
-  showToast('正在导出页面…');
-  const chosen = mode === 'current' ? [pages[pageIndex]] : pages;
-  const files = [];
-  const notes = [];
-  for (let i = 0; i < chosen.length; i++) {
-    const index = mode === 'current' ? pageIndex + 1 : i + 1;
-    const rendered = await renderPageImage(chosen[i], pageConfig);
-    if (rendered.adjusted) notes.push(`第 ${index} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
-    if (rendered.overLimit) notes.push(`第 ${index} 页仍超过 5 MB，请改用标准清晰度或 PNG 以外的更低分辨率`);
-    files.push({ name: pageFilename(index, pageConfig.format), data: rendered.blob });
+  try {
+    const pages = await readyPages();
+    if (!pages?.length) return;
+    const config = { ...pageConfig };
+    const first = mode === 'current' ? pageIndex : 0;
+    showToast('正在导出页面…');
+    const chosen = mode === 'current' ? [pages[first]] : pages;
+    const files = [];
+    const notes = [];
+    for (let i = 0; i < chosen.length; i++) {
+      const index = first + i + 1;
+      const rendered = await renderPageImage(chosen[i], config);
+      if (rendered.adjusted) notes.push(`第 ${index} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
+      if (rendered.overLimit) notes.push(`第 ${index} 页仍超过 5 MB，请改用标准清晰度或 PNG 以外的更低分辨率`);
+      files.push({ name: pageFilename(index, config.format), data: rendered.blob });
+    }
+    if (mode === 'zip') downloadBlob(await zipStore(files), 'article-pages.zip', 'application/zip');
+    else files.forEach((file) => downloadBlob(file.data, file.name, file.data.type));
+    const pixels = pagePixels(config);
+    showToast(notes[0] || `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`);
+  } catch (error) {
+    console.warn('Page export failed', error);
+    const reason = /[\u4e00-\u9fff]/.test(error?.message || '') ? `（${error.message}）` : '';
+    showToast(`${mode === 'zip' ? 'ZIP' : '图片'}导出失败${reason}，请重试`);
   }
-  if (mode === 'zip') downloadBlob(await zipStore(files), 'article-pages.zip', 'application/zip');
-  else files.forEach((file) => downloadBlob(file.data, file.name, file.data.type));
-  const pixels = pagePixels(pageConfig);
-  showToast(notes[0] || `已导出 ${files.length} 张 ${pixels.width}×${pixels.height} 图片`);
 }
 
 async function exportPdf() {
-  const pages = await readyPages();
-  if (!pages?.length) return;
-  showToast('正在导出 PDF…');
   try {
+    const pages = await readyPages();
+    if (!pages?.length) return;
+    const config = { ...pageConfig };
+    showToast('正在导出 PDF…');
     const images = [];
     const notes = [];
     for (let i = 0; i < pages.length; i++) {
-      const rendered = await renderPageImage(pages[i], { ...pageConfig, format: 'jpeg' });
+      const rendered = await renderPageImage(pages[i], { ...config, format: 'jpeg' });
       if (rendered.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
       if (rendered.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
       images.push({ image: rendered.blob, texts: rendered.texts });
     }
-    downloadBlob(await pdfFromPageImages(images, pageConfig), documentFilename('pdf'), 'application/pdf');
+    downloadBlob(await pdfFromPageImages(images, config), documentFilename('pdf'), 'application/pdf');
     showToast(notes[0] || `已导出 ${pages.length} 页 PDF`);
   } catch (error) {
     showToast(error.message || 'PDF 导出失败');
