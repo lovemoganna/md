@@ -56,3 +56,15 @@ test('pdf packs one page per rendered image', async () => {
   assert.match(text, /\/Filter \/DCTDecode/);
   assert.match(text, /%%EOF\n$/);
 });
+
+test('pdf keeps an invisible text layer for article copy', async () => {
+  const config = normalizePageConfig({ preset: 'linkedin' });
+  const pdf = await pdfFromPageImages([
+    { image: TINY_JPEG, texts: [{ text: '质量验收稿', x: 72, y: 96, size: 18 }] },
+  ], config);
+  const text = Buffer.from(await pdf.arrayBuffer()).toString('latin1');
+  assert.match(text, /\/ToUnicode/);
+  assert.match(text, /3 Tr/);
+  assert.match(text, /<8D28/);
+  assert.match(text, /\/Lang \(zh-CN\)/);
+});

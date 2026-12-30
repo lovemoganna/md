@@ -1522,11 +1522,6 @@ async function copyForWeChat({ nativeCode = false } = {}) {
       row.style.display = 'block';
     });
   }
-  // SVG formulas carry no text, so plain-text readers get the TeX source.
-  publishArticle.querySelectorAll('[role="math"]').forEach((formula) => {
-    const mark = formula.classList.contains('article-math') ? '$$' : '$';
-    formula.textContent = `${mark}${formula.getAttribute('aria-label')}${mark}`;
-  });
   const mount = document.createElement('div');
   mount.style.cssText = 'position: fixed; left: -99999px; top: 0; opacity: 0; pointer-events: none;';
   mount.appendChild(publishArticle);
@@ -1551,7 +1546,15 @@ async function copyForWeChat({ nativeCode = false } = {}) {
   const missingNotes = [...publishArticle.querySelectorAll('.article-image-missing')].map((note) => note.textContent.replace(/^图片无法显示：/, '') || '未命名');
   const unreadImages = [...new Set([...failedImages, ...missingNotes])];
   const fullHtml = publishArticle.outerHTML;
-  const plainText = publishArticle.innerText;
+  const plainRoot = publishArticle.cloneNode(true);
+  // SVG formulas carry no text, so plain-text readers get the TeX source.
+  plainRoot.querySelectorAll('[role="math"]').forEach((formula) => {
+    const mark = formula.classList.contains('article-math') ? '$$' : '$';
+    formula.textContent = `${mark}${formula.getAttribute('aria-label')}${mark}`;
+  });
+  mount.appendChild(plainRoot);
+  const plainText = plainRoot.innerText;
+  plainRoot.remove();
   let copied = false;
   if (navigator.clipboard && window.ClipboardItem) {
     try {
@@ -3275,7 +3278,7 @@ async function exportPdf() {
     const rendered = await renderPageImage(pages[i], { ...pageConfig, format: 'jpeg' });
     if (rendered.adjusted) notes.push(`第 ${i + 1} 页超过 5 MB，JPEG 质量已调到 ${rendered.quality}`);
     if (rendered.overLimit) notes.push(`第 ${i + 1} 页仍超过 5 MB，请改用标准清晰度`);
-    images.push(rendered.blob);
+    images.push({ image: rendered.blob, texts: rendered.texts });
   }
   downloadBlob(await pdfFromPageImages(images, pageConfig), documentFilename('pdf'), 'application/pdf');
   showToast(notes[0] || `已导出 ${pages.length} 页 PDF`);

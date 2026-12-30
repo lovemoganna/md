@@ -1,4 +1,5 @@
 import { pagePixels, scalePage } from './articlePages.js';
+import { collectPageText } from './pagePdf.js';
 
 const LINKEDIN_BYTES = 5 * 1024 * 1024;
 
@@ -50,7 +51,7 @@ export async function renderPageImage(page, config) {
         adjusted = true;
       }
     }
-    return { blob, quality, adjusted, overLimit: blob.size > LINKEDIN_BYTES, width: canvas.width, height: canvas.height };
+    return { blob, quality, adjusted, overLimit: blob.size > LINKEDIN_BYTES, width: canvas.width, height: canvas.height, texts: collectPageText(drawn, pixels.scale) };
   } finally {
     mount.remove();
   }
