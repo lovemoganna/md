@@ -303,3 +303,70 @@ export function openChatEngine({ provider, base, model, key }, { fetcher = (...a
     close() {},
   };
 }
+
+export const LM_STUDIO_BASE = 'http://127.0.0.1:1234/v1';
+const LOCAL_BASES = [LM_STUDIO_BASE, 'http://localhost:1234/v1', 'http://127.0.0.1:1235/v1'];
+
+const baseOf = (base) => String(base || '').trim().replace(/\/+$/, '').replace(/\/chat\/completions$/i, '');
+
+function modelsUrl(base) {
+  const url = new URL(`${baseOf(base)}/`);
+  url.pathname = `${url.pathname.replace(/\/+$/, '')}/models`;
+  return url.href;
+}
+
+async function readJson(fetcher, url, signal) {
+  const controller = new AbortController();
+  const stop = () => controller.abort();
+  signal?.addEventListener('abort', stop, { once: true });
+  const timer = setTimeout(stop, 1500);
+  try {
+    const response = await fetcher(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
+    if (!response.ok) return null;
+    return await response.json();
+  } catch {
+    checkAbort(signal);
+    return null;
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener('abort', stop);
+  }
+}
+
+/** Models a local OpenAI-compatible server is offering, loaded chat models first. */
+export async function listLocalModels(base, { fetcher = (...args) => fetch(...args), signal } = {}) {
+  const endpoint = chatEndpoint(base);
+  if (!endpoint?.local) return null;
+  const listed = await readJson(fetcher, modelsUrl(base), signal);
+  const rows = Array.isArray(listed?.data) ? listed.data : Array.isArray(listed?.models) ? listed.models : null;
+  if (!rows) return null;
+  let loaded = null;
+  try {
+    const origin = new URL(endpoint.url).origin;
+    const detail = await readJson(fetcher, `${origin}/api/v0/models`, signal);
+    if (Array.isArray(detail?.data)) loaded = detail.data;
+  } catch { /* The OpenAI list is enough when the server has no LM Studio catalog. */ }
+  const state = new Map((loaded || []).map((item) => [item.id, item]));
+  const models = rows.map((item) => {
+    const id = String(item.id || item.name || '').trim();
+    const info = state.get(id) || item;
+    const kind = String(info.type || item.type || 'llm');
+    return { id, loaded: info.state ? info.state === 'loaded' : true, chat: kind !== 'embeddings' && kind !== 'embedding' };
+  }).filter((item) => item.id && item.chat);
+  models.sort((a, b) => Number(b.loaded) - Number(a.loaded) || a.id.localeCompare(b.id));
+  return models;
+}
+
+/** Find a running local server. The saved address is tried before the usual ports. */
+export async function detectLocalServer(saved = '', options = {}) {
+  const bases = [];
+  for (const base of [saved, ...LOCAL_BASES]) {
+    const clean = baseOf(base);
+    if (clean && chatEndpoint(clean)?.local && !bases.includes(clean)) bases.push(clean);
+  }
+  for (const base of bases) {
+    const models = await listLocalModels(base, options);
+    if (models) return { base, models };
+  }
+  return null;
+}

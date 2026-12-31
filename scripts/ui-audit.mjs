@@ -55,7 +55,7 @@ const slides = (then = '') => `document.documentElement.requestFullscreen = () =
 const translate = (then = '', reply = `new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: 'Translated text' } }))`) => `(() => {
   const $ = (id) => document.getElementById(id);
   Object.defineProperty(window, 'Translator', { value: undefined, configurable: true });
-  window.fetch = async () => ${reply};
+  window.fetch = async (url) => String(url).includes('/models') ? new Response(JSON.stringify({ data: [{ id: 'local-model', state: 'loaded', type: 'llm' }] })) : ${reply};
   const pick = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event('change')); };
   $('input-publish-caption').value = '分享一篇文章'; $('input-publish-caption').dispatchEvent(new Event('input'));
   $('btn-translate').click();
@@ -93,6 +93,7 @@ const STATES = {
   update: `document.getElementById('build-update').hidden = false;`,
   translate: translate(),
   'translate-api': translate(`pick('translate-engine', 'chat'); pick('translate-provider', 'custom'); $('translate-key').value = 'x'; $('translate-remember').click(); $('btn-translate-start').click();`),
+  'translate-local': translate(`pick('translate-engine', 'local');`),
   'translate-busy': translate(`$('btn-translate-start').click();`, 'new Promise(() => {})'),
   'translate-existing': `${type('# 标题\n\n正文\n\n<!-- english-translation -->\n\n---\n\n# Title')} ${translate()}`,
   'write-translated': translate(`$('btn-translate-start').click();`),
@@ -112,7 +113,7 @@ const expected = (state) => {
     'style-light-color': '#color-contrast-hint', 'style-css-contrast': '#css-contrast-hint', 'export-contrast': '#modal-contrast-note',
     'export-toast': '.toast-item', toast: '.toast-item', update: '#build-update',
     'slides-overview': '#slide-overview', 'slides-settings': '#slide-settings',
-    'translate-api': '#translate-error', 'translate-busy': '#translate-progress-box', 'translate-existing': '#translate-existing', 'write-translated': '#translate-bar',
+    'translate-api': '#translate-error', 'translate-local': '#translate-local', 'translate-busy': '#translate-progress-box', 'translate-existing': '#translate-existing', 'write-translated': '#translate-bar',
   }[state] || { translate: '#translate-modal', slides: '#slide-frame .slide-page', write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
 };
 

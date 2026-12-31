@@ -4,7 +4,7 @@ import {
   withCaption, withTranslation, withoutCaption, withoutTranslation,
 } from './markdownTranslate.js';
 import {
-  MYMEMORY_DAILY, MYMEMORY_HOST, PROVIDERS, browserAvailability, chatEndpoint,
+  MYMEMORY_DAILY, MYMEMORY_HOST, PROVIDERS, browserAvailability, chatEndpoint, detectLocalServer,
   openBrowserEngine, openChatEngine, openMyMemoryEngine, providerById,
 } from './translateEngines.js';
 import { LINKEDIN_CAPTION_LIMIT, charCount } from './publishFields.js';
@@ -12,7 +12,7 @@ import { isUndoKey } from './slideDeck.js';
 
 const SETTINGS_KEY = 'wechat_md_studio_translate_v1';
 const SECRETS_KEY = 'wechat_md_studio_translate_keys_v1';
-const ENGINES = ['browser', 'mymemory', 'chat'];
+const ENGINES = ['browser', 'mymemory', 'local', 'chat'];
 
 const read = (key) => {
   try { const v = JSON.parse(localStorage.getItem(key) || '{}'); return v && typeof v === 'object' && !Array.isArray(v) ? v : {}; } catch { return {}; }
@@ -35,7 +35,9 @@ export function createTranslateDialog(host) {
   const form = $('translate-form');
   const ui = {
     doc: $('translate-doc'), meta: $('translate-meta'), existing: $('translate-existing'), options: $('translate-options'),
-    engine: $('translate-engine'), chat: $('translate-chat'), provider: $('translate-provider'), model: $('translate-model'),
+    engine: $('translate-engine'), chat: $('translate-chat'), local: $('translate-local'), localStatus: $('translate-local-status'),
+    localModel: $('translate-local-model'), localHelp: $('translate-local-help'),
+    provider: $('translate-provider'), model: $('translate-model'),
     baseField: $('translate-base-field'), base: $('translate-base'), key: $('translate-key'), remember: $('translate-remember'),
     forget: $('btn-translate-forget'), keyNote: $('translate-key-note'), captionRow: $('translate-caption-row'), caption: $('translate-caption'),
     notice: $('translate-notice'), noticeTitle: $('translate-notice-title'), noticeText: $('translate-notice-text'), hint: $('translate-hint'),
@@ -52,6 +54,8 @@ export function createTranslateDialog(host) {
     provider: providerById(stored.provider).id,
     models: stored.models && typeof stored.models === 'object' ? { ...stored.models } : {},
     base: str(stored.base),
+    localBase: str(stored.localBase),
+    localModel: str(stored.localModel),
     caption: stored.caption !== false,
   };
   const saved = read(SECRETS_KEY);
@@ -65,6 +69,8 @@ export function createTranslateDialog(host) {
   let availability = 'unavailable';
   let opening = 0;
   let resuming = false;
+  let localServer = null;
+  let localProbe = 0;
 
   const pressed = (el) => el.getAttribute('aria-pressed') === 'true';
   const press = (el, on) => el.setAttribute('aria-pressed', String(Boolean(on)));
@@ -113,6 +119,7 @@ export function createTranslateDialog(host) {
     const chars = doc.plan.chars + (withCap() ? doc.captionPlan.chars : 0);
     ui.meta.textContent = `约 ${chars} 字待翻译 · 代码、公式、网址和图片原样保留`;
     ui.chat.hidden = engine !== 'chat';
+    ui.local.hidden = engine !== 'local';
     let title;
     let text;
     let hint = '机器翻译可能有误，发布前请通读一遍。';
@@ -124,6 +131,13 @@ export function createTranslateDialog(host) {
         ? '使用浏览器内置的翻译模型，正文不会上传。'
         : '使用浏览器内置的翻译模型，正文不会上传。首次使用时浏览器会下载语言包。';
       hint = '内置翻译偏直译，适合先出初稿。想要更地道的英文，可以改用大模型 API。';
+    } else if (engine === 'local') {
+      remote = false;
+      title = '文字只发给这台电脑';
+      text = localServer
+        ? `由本机的模型服务 ${new URL(localServer.base).host} 处理，不会上传。`
+        : '正文只发送到这台电脑上的模型，不会上传到网上。';
+      hint = localServer ? '代码块、公式和链接地址不会发送。' : '连不上本机模型时，按下面的步骤打开服务后再试。';
     } else if (engine === 'mymemory') {
       title = `文字将发送给第三方 MyMemory（${MYMEMORY_HOST}）`;
       text = '这是 Translated 公司的公共翻译服务，服务器在海外。未公开或敏感的内容请勿使用。';
@@ -158,6 +172,35 @@ export function createTranslateDialog(host) {
     ui.hint.textContent = hint;
     const verb = replacing() ? '重新翻译' : '翻译并追加';
     ui.start.textContent = job ? '正在翻译…' : remote ? `发送并${replacing() ? '重新翻译' : '翻译'}` : verb;
+    if (!job) ui.start.disabled = !doc.plan.units.length || (engine === 'local' && (!localServer || !ui.localModel.value));
+  }
+
+  async function findLocal() {
+    const turn = ++localProbe;
+    localServer = null;
+    ui.localModel.replaceChildren();
+    ui.localModel.disabled = true;
+    ui.localHelp.hidden = true;
+    ui.localStatus.textContent = '正在查找本机模型…';
+    ui.start.disabled = true;
+    sync();
+    const found = await detectLocalServer(settings.localBase);
+    if (turn !== localProbe || !dialog.open || ui.engine.value !== 'local') return;
+    if (!found || !found.models.length) {
+      ui.localStatus.textContent = '没有找到正在运行的本机模型。';
+      ui.localHelp.hidden = false;
+      sync();
+      return;
+    }
+    localServer = found;
+    const loaded = found.models.filter((item) => item.loaded);
+    const choices = loaded.length ? loaded : found.models;
+    ui.localModel.append(...choices.map((item) => new Option(item.loaded ? item.id : `${item.id}（未加载）`, item.id)));
+    ui.localModel.disabled = false;
+    ui.localModel.value = choices.some((item) => item.id === settings.localModel) ? settings.localModel : choices[0].id;
+    ui.localStatus.textContent = `已找到 ${new URL(found.base).host}，已加载 ${loaded.length} 个模型。`;
+    ui.start.disabled = !doc?.plan.units.length;
+    sync();
   }
 
   function setBusy(busy) {
@@ -208,6 +251,7 @@ export function createTranslateDialog(host) {
     option.textContent = local ? '浏览器内置翻译（免费，本机完成）' : '浏览器内置翻译（当前浏览器不支持）';
     ui.engine.value = settings.engine && (settings.engine !== 'browser' || local) ? settings.engine : local ? 'browser' : 'mymemory';
     setBusy(false);
+    if (ui.engine.value === 'local') findLocal();
     ui.start.disabled = !plan.units.length;
     dialog.showModal();
     host.onToggle?.();
@@ -272,7 +316,14 @@ export function createTranslateDialog(host) {
     let pending;
     let cacheKey = `${kind} ${language}`;
     try {
-      if (kind === 'chat') {
+      if (kind === 'local') {
+        if (!localServer || !ui.localModel.value) throw new TranslationError('还没有找到可用的本机模型', { code: 'config' });
+        const config = { provider: 'custom', base: localServer.base, model: ui.localModel.value, key: '' };
+        engine = openChatEngine(config);
+        settings.localBase = localServer.base;
+        settings.localModel = config.model;
+        cacheKey = `chat ${chatEndpoint(config.base).url} ${config.model}`;
+      } else if (kind === 'chat') {
         const config = { provider: preset().id, base: ui.base.value.trim(), model: ui.model.value.trim(), key: ui.key.value.trim() };
         engine = openChatEngine(config);
         keepKey();
@@ -301,7 +352,7 @@ export function createTranslateDialog(host) {
     ui.cancel.scrollIntoView({ block: 'nearest' });
     if (!caches.has(cacheKey)) caches.set(cacheKey, new Map());
     // Asking a language model again should give a fresh translation.
-    if (kind === 'chat' && replacing() && !resuming) caches.get(cacheKey).clear();
+    if ((kind === 'chat' || kind === 'local') && replacing() && !resuming) caches.get(cacheKey).clear();
     resuming = false;
     const cache = caches.get(cacheKey);
     const includeCaption = withCap();
@@ -342,7 +393,8 @@ export function createTranslateDialog(host) {
   }
 
   form.addEventListener('submit', (event) => { event.preventDefault(); start(); });
-  ui.engine.addEventListener('change', () => { showError(''); sync(); });
+  ui.engine.addEventListener('change', () => { showError(''); sync(); if (ui.engine.value === 'local') findLocal(); });
+  ui.localModel.addEventListener('change', () => { settings.localModel = ui.localModel.value; sync(); });
   ui.provider.addEventListener('change', () => { keepKey(); loadProvider(); showError(''); sync(); });
   ui.base.addEventListener('input', () => {
     if (slot() !== keySlot) {

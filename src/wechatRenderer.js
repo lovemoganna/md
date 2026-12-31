@@ -567,13 +567,14 @@ function renderCalloutBlock(
     WARNING: { label: '注意事项', color: '#D97706', bg: '#FFFBEB', icon: '▲' },
     CAUTION: { label: '高危警示', color: '#DC2626', bg: '#FEF2F2', icon: '◆' },
   };
+  const englishLabels = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' };
   const base = palette[type] || palette.NOTE;
   const primary = styleState.primaryColor || '#232629';
   const cfg = componentStyleValue(styleState, 'calloutPalette') === 'theme'
     ? { ...base, color: primary, bg: hexToRgba(primary, 0.07) }
     : base;
   const ink = quoteInk(styleState, '#333842');
-  const titleHtml = customTitleHtml || cfg.label;
+  const titleHtml = customTitleHtml || (styleState.englishCallout ? englishLabels[type] || englishLabels.NOTE : cfg.label);
   const calloutVariant = styleState.calloutStyle || 'soft-card';
   const icon = componentStyleValue(styleState, 'calloutIcon') === 'hide' ? '' : `<span style="flex-shrink: 0;">${cfg.icon}</span>`;
   const padding = quotePadding(styleState);
@@ -778,7 +779,7 @@ export function resolveNoteColor(style) {
 
 export const noteMarkScale = (style) => ({ standard: 1, small: 0.85, large: 1.2 })[componentStyleValue(style, 'footnoteMarkSize')];
 
-export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit', listStyle = 'card', mark = 'bracket', size = 14, hint = true } = {}) {
+export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit', listStyle = 'card', mark = 'bracket', size = 14, hint = true, title = '参考链接', hintText = '长按网址复制，再到浏览器打开。' } = {}) {
   const px = Number(size);
   const frame = listStyle === 'plain' ? '' : 'padding: 8px 10px; background-color: #F6F7F9; border-radius: 4px; ';
   const address = `margin: 0; ${frame}font-size: ${px}px; line-height: 1.6; letter-spacing: 0; color: #333842; text-align: left; word-break: break-all; -webkit-user-select: all; user-select: all; font-family: ${fontCss};`;
@@ -786,7 +787,7 @@ export function renderLinkReferences(references, { accent = '#374151', fontCss =
     const label = title && title !== url ? ` ${escapeHtml(title)}` : '';
     return `<p style="margin: 12px 0 4px; font-size: ${px}px; line-height: 1.6; color: #374151; text-align: left; font-family: ${fontCss};"><span style="color: ${accent}; font-weight: 600;">${formatNoteNumber(number, mark)}</span>${label}</p><p style="${address}">${escapeHtml(url)}</p>`;
   }).join('');
-  return `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: ${px + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">参考链接</p>${hint ? `<p style="margin: 2px 0 0; font-size: ${Math.max(12, px - 1)}px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">长按网址复制，再到浏览器打开。</p>` : ''}${items}</section>`;
+  return `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: ${px + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">${title}</p>${hint ? `<p style="margin: 2px 0 0; font-size: ${Math.max(12, px - 1)}px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">${hintText}</p>` : ''}${items}</section>`;
 }
 
 /**
@@ -864,7 +865,15 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
   quoteTextColor = quoteInk(styleState, quoteTextColor);
 
   const footnotes = [];
+  const englishFootnotes = [];
   const toc = [];
+  let inEnglish = false;
+  const englishNoteIds = new Set();
+  let parseSource = '';
+  const pastTranslation = (source) => {
+    const at = parseSource.search(/<!--\s*english-translation\s*-->/i);
+    return at >= 0 && parseSource.endsWith(source) && parseSource.length - source.length >= at;
+  };
   let authorMarkup = false;
   let authorColors = false;
   let markupName = 'moyun-markup';
@@ -872,6 +881,7 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
   const markupKey = `<!--${markupName}-->`;
   let h2Counter = 0;
   let headingSeq = 0;
+  const englishNoteNumbers = new Map();
 
   const articleMarkdown = (markdownText || '').replace(frontMatter, '');
   const withoutToc = styleState.hideOrgToc
@@ -996,7 +1006,9 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
           const text = match[2].replace(/\n[ \t]*/g, '\n').trim();
           // Callout bodies are parsed twice, so the same definition can return.
           if (notes.get(match[1]) !== text) {
-            notes.set(notes.has(match[1]) ? `${match[1]} ${notes.size}` : match[1], text);
+            const id = notes.has(match[1]) ? `${match[1]} ${notes.size}` : match[1];
+            notes.set(id, text);
+            if (pastTranslation(source)) englishNoteIds.add(id);
           }
           return { type: 'noteDefinition', raw: match[0] };
         },
@@ -1012,8 +1024,9 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
         },
         renderer(token) {
           if (!notes.has(token.id)) return escapeHtml(token.raw);
-          if (!noteNumbers.has(token.id)) noteNumbers.set(token.id, noteNumbers.size + 1);
-          return `<sup class="article-note-ref" style="font-size: ${Number((0.75 * markScale).toFixed(2))}em; line-height: 1; font-weight: 600; color: ${inlineTone === 'inverse' ? 'inherit' : noteColor}; margin: 0 1px; white-space: nowrap;">${formatNoteNumber(noteNumbers.get(token.id), noteMark, '注')}</sup>`;
+          const numbers = inEnglish || englishNoteIds.has(token.id) ? englishNoteNumbers : noteNumbers;
+          if (!numbers.has(token.id)) numbers.set(token.id, numbers.size + 1);
+          return `<sup class="article-note-ref" style="font-size: ${Number((0.75 * markScale).toFixed(2))}em; line-height: 1; font-weight: 600; color: ${inlineTone === 'inverse' ? 'inherit' : noteColor}; margin: 0 1px; white-space: nowrap;">${formatNoteNumber(numbers.get(token.id), noteMark, '注')}</sup>`;
         },
       },
       {
@@ -1115,7 +1128,7 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
           calloutType,
           customTitle && within('heading', () => markedInstance.parseInline(customTitle)),
           styledInner,
-          styleState,
+          inEnglish ? { ...styleState, englishCallout: true } : styleState,
           quoteFontCss,
           paraMarginPx
         );
@@ -1191,7 +1204,7 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
       const macDotsSvg = `<svg xmlns="http://www.w3.org/2000/svg" width="45" height="13" viewBox="0 0 450 130" style="display: block;"><ellipse cx="50" cy="65" rx="50" ry="52" stroke="rgb(220,60,54)" stroke-width="2" fill="rgb(237,108,96)"/><ellipse cx="225" cy="65" rx="50" ry="52" stroke="rgb(218,151,33)" stroke-width="2" fill="rgb(247,193,81)"/><ellipse cx="400" cy="65" rx="50" ry="52" stroke="rgb(27,161,37)" stroke-width="2" fill="rgb(100,200,86)"/></svg>`;
 
       // Pure-CSS hover copy button (preview-only; user-select: none & stripped automatically when copying to WeChat)
-      const copyBtnHtml = `<button type="button" class="code-copy-btn" data-wechat-strip="true" data-raw-code="${encodedRawCode}" data-code-language="${escapeHtml(lang)}" title="复制此代码块源码">复制</button>`;
+      const copyBtnHtml = `<button type="button" class="code-copy-btn" data-wechat-strip="true" data-raw-code="${encodedRawCode}" data-code-language="${escapeHtml(lang)}" title="${inEnglish ? 'Copy this code block' : '复制此代码块源码'}">${inEnglish ? 'Copy' : '复制'}</button>`;
 
       const windowDots = styleState.macCodeBlock
         ? `<section class="code-window-dots" aria-hidden="true" style="display: inline-block; line-height: 0; flex-shrink: 0;">${macDotsSvg}</section>`
@@ -1303,9 +1316,10 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
           const mark = markFor('bare');
           return `<span data-link-note="" style="color: ${color};${weight}${mark ? ` ${mark}` : ''} overflow-wrap: anywhere;">${inner}</span>`;
         }
-        const existingIndex = footnotes.findIndex((footnote) => footnote.url === href);
-        if (existingIndex === -1) footnotes.push({ title: tokensToText(token.tokens), url: href });
-        const idx = existingIndex === -1 ? footnotes.length : existingIndex + 1;
+        const bucket = inEnglish ? englishFootnotes : footnotes;
+        const existingIndex = bucket.findIndex((footnote) => footnote.url === href);
+        if (existingIndex === -1) bucket.push({ title: tokensToText(token.tokens), url: href });
+        const idx = existingIndex === -1 ? bucket.length : existingIndex + 1;
         // The number sits outside the link so the underline stops at the text.
         return `<span data-link-note="${idx}" style="color: ${color};${weight} ${markFor('note')}">${inner}</span><sup style="font-size: ${Math.round(11 * markScale)}px; line-height: 1; color: ${inverse ? 'inherit' : noteColor}; font-weight: 600; margin-left: 2px; white-space: nowrap;">${formatNoteNumber(idx, noteMark)}</sup>`;
       }
@@ -1511,7 +1525,7 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
     html(token) {
       if (/^\s*<a\s+id=["']org[a-z0-9]+["']\s*><\/a>\s*$/i.test(token.text)) return '';
       // Marks where an appended translation starts; only the editor needs it.
-      if (/^\s*<!--\s*english-translation\s*-->\s*$/i.test(token.text)) return '';
+      if (/^\s*<!--\s*english-translation\s*-->\s*$/i.test(token.text)) { inEnglish = true; h2Counter = 0; return ''; }
       // A manual page break is hidden in the article and only used when paging.
       if (/^\s*<!--\s*pagebreak\s*-->\s*$/i.test(token.text)) return '<div class="article-page-break" data-page-break="" hidden></div>';
       // Common bare tags get the same look as their Markdown counterparts.
@@ -1572,19 +1586,20 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
       },
     },
   });
+  parseSource = normalizedMarkdown;
   const htmlBody = markedInstance.parse(normalizedMarkdown);
 
   // Unreferenced notes stay visible so no written text disappears.
-  let notesHtml = '';
-  if (notes.size) {
-    for (const id of notes.keys()) {
-      if (!noteNumbers.has(id)) noteNumbers.set(id, noteNumbers.size + 1);
-    }
-    const items = [...noteNumbers].map(([id, number]) =>
-      `<p style="margin: 6px 0; font-size: ${noteSize}px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${noteColor}; font-weight: 600;">${formatNoteNumber(number, noteMark, '注')}</span> ${markedInstance.parseInline(notes.get(id))}</p>`
-    ).join('');
-    notesHtml = `<section class="article-notes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: ${noteSize + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">注释</p>${items}</section>`;
-  }
+  const noteItem = (id, number) =>
+    `<p style="margin: 6px 0; font-size: ${noteSize}px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${noteColor}; font-weight: 600;">${formatNoteNumber(number, noteMark, '注')}</span> ${markedInstance.parseInline(notes.get(id))}</p>`;
+  const noteSection = (title, numbers, ids) => {
+    for (const id of ids) if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
+    if (!numbers.size) return '';
+    const items = [...numbers].map(([id, number]) => noteItem(id, number)).join('');
+    return `<section class="article-notes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: ${noteSize + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">${title}</p>${items}</section>`;
+  };
+  const notesHtml = noteSection('注释', noteNumbers, [...notes.keys()].filter((id) => !englishNoteIds.has(id)))
+    + noteSection('Notes', englishNoteNumbers, [...notes.keys()].filter((id) => englishNoteIds.has(id)));
 
   // Word count & reading time stats
   const plainText = articleMarkdown
@@ -1610,10 +1625,17 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
 
   // Append footnote references section (uses captionFontCss)
   let footnotesHtml = '';
+  const referenceOptions = { accent: noteColor, fontCss: captionFontCss, listStyle: option('footnoteList'), mark: noteMark, size: noteSize, hint: option('footnoteHint') === 'show' };
   if (styleState.footnoteLinks && footnotes.length > 0) {
     footnotesHtml = renderLinkReferences(
       footnotes.map(({ title, url }, index) => ({ number: index + 1, title, url })),
-      { accent: noteColor, fontCss: captionFontCss, listStyle: option('footnoteList'), mark: noteMark, size: noteSize, hint: option('footnoteHint') === 'show' }
+      referenceOptions
+    );
+  }
+  if (styleState.footnoteLinks && englishFootnotes.length > 0) {
+    footnotesHtml += renderLinkReferences(
+      englishFootnotes.map(({ title, url }, index) => ({ number: index + 1, title, url })),
+      { ...referenceOptions, title: 'References', hintText: 'Press and hold the address to copy it, then open it in a browser.' }
     );
   }
 
@@ -1635,7 +1657,7 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
     content,
     wordCount,
     readingMinutes,
-    footnotesCount: footnotes.length,
+    footnotesCount: footnotes.length + englishFootnotes.length,
     needsCodeHighlighter,
     hasAuthorStyles: authorColors,
     needsMathRenderer,

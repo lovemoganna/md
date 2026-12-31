@@ -7,7 +7,7 @@ import {
   runPlans, sourceLanguage, splitCaption, splitTranslation, withCaption, withTranslation, withoutCaption, withoutTranslation,
 } from '../src/markdownTranslate.js';
 import {
-  PROVIDERS, browserAvailability, chatEndpoint, myMemoryResult, openBrowserEngine, openChatEngine, openMyMemoryEngine, parseSegments,
+  PROVIDERS, browserAvailability, chatEndpoint, detectLocalServer, myMemoryResult, openBrowserEngine, openChatEngine, openMyMemoryEngine, parseSegments,
 } from '../src/translateEngines.js';
 import { BUILTIN_TEMPLATES, DEFAULT_MARKDOWN } from '../src/defaultDoc.js';
 import { derivedDigest } from '../src/publishFields.js';
@@ -53,7 +53,7 @@ test('structure, code, formulas, addresses, images and comments survive', async 
       '# words', '`秘密代码()`', '$x^2+y$', '\\(\\frac{a}{b}\\)', '[words](https://example.com/a_(b) "题目")',
       'https://example.com/路径?q=1', 'a.b@example.com', '<https://example.org>',
       '- words **words**', '  - words *words* words ==words== words ~~words~~', '1. words', '- [x] words',
-      '> words\n> > words', '> [!WARNING] Warning\n> words', '<!-- pagebreak -->', '<!--\n隐藏注释\n-->',
+      '> words\n> > words', '> [!WARNING]\n> words', '<!-- pagebreak -->', '<!--\n隐藏注释\n-->',
       '```python\n# 注释\nprint("代码")\n```', '$$\n\\text{面积} = \\pi r^2\n$$', '![words](assets/图.png)',
       '| words | words |\n| :--- | ---: |\n| words | `a` |', '<span style="color:red">words</span>', '<br>',
       '[^n-en]', '[words][ref]', '[^n-en]: words', '[ref]: https://example.com/ref',
@@ -116,15 +116,20 @@ test('machine engines get glossary labels, joined table rows and kept names', as
   assert.equal(out, '## Summary\n\n| Words | Words | Yes |\n| --- | --- | --- |\n| Words DuckDB words | 1 | No |');
 });
 
-test('anchors follow translated headings and the table of contents is not duplicated', async () => {
+test('anchors follow translated headings and the table of contents keeps its markers', async () => {
   const { out } = await translate('<!-- toc -->\n- [安装](#安装)\n<!-- /toc -->\n\n## 安装', engine({}, () => 'Install it'));
-  assert.equal(out, '- [Install it](#install-it)\n\n## Install it');
+  assert.equal(out, '<!-- toc -->\n- [Install it](#install-it)\n<!-- /toc -->\n\n## Install it');
+});
+
+test('an untitled callout stays untitled', async () => {
+  const { out } = await translate('> [!TIP]\n> 先测量。', engine({}, () => 'Measure first.'));
+  assert.equal(out, '> [!TIP]\n> Measure first.');
 });
 
 test('the translation is appended once and can be removed', () => {
   const md = '# 标题\n\n正文';
   const once = withTranslation(md, '# Title\n\nBody');
-  assert.equal(once, `${md}\n\n${TRANSLATION_MARK}\n\n---\n\n# Title\n\nBody\n`);
+  assert.equal(once, `${md}\n\n${TRANSLATION_MARK}\n\n<!-- pagebreak -->\n\n# Title\n\nBody\n`);
   const twice = withTranslation(once, 'Again');
   assert.equal(twice.split(TRANSLATION_MARK).length, 2);
   assert.ok(!twice.includes('Body'));
@@ -143,6 +148,22 @@ test('the marker is invisible and stays out of the summary', () => {
   assert.ok(!html.includes('english-translation'));
   assert.ok(html.includes('Body'));
   assert.equal(derivedDigest(md, '标题'), '正文');
+});
+
+test('the English section keeps the Chinese layout and its own labels', () => {
+  const md = withTranslation(
+    '## 问题\n\n> [!TIP]\n> 先测量。\n\n见注释[^池]和[文档](https://example.com/docs)。\n\n[^池]: 说明。',
+    '## Problem\n\n> [!TIP]\n> Measure first.\n\nSee the note[^note] and the [docs](https://example.com/docs).\n\n[^note]: Detail.',
+  );
+  const { html } = renderWeChatHtml(md, { ...DEFAULT_STYLE_STATE, headingStyles: { ...DEFAULT_STYLE_STATE.headingStyles, h2: 'index-editorial' } });
+  assert.ok(!html.includes('❖'));
+  assert.match(html, /灵感提示/);
+  assert.match(html, />Tip</);
+  assert.match(html, />注释</);
+  assert.match(html, />Notes</);
+  assert.match(html, /参考链接[\s\S]*文档/);
+  assert.match(html, /References[\s\S]*docs/);
+  assert.deepEqual([...html.matchAll(/>(\d{2})<\/span>/g)].map((match) => match[1]), ['01', '01']);
 });
 
 test('captions keep links and hashtags', async () => {
@@ -233,6 +254,24 @@ test('MyMemory answers and errors are understood', async () => {
   assert.deepEqual(await e.translate(['你好']), ['Hi']);
   assert.match(asked[0], /zh-TW%7Cen-US/);
   assert.equal(asked[1].credentials, 'omit');
+});
+
+test('a local server is found and loaded chat models come first', async () => {
+  const fetcher = async (url) => {
+    if (String(url).includes(':1234/')) throw new TypeError('offline');
+    if (String(url).endsWith('/api/v0/models')) {
+      return new Response(JSON.stringify({ data: [
+        { id: 'embed', type: 'embeddings', state: 'loaded' },
+        { id: 'chat-b', type: 'llm', state: 'not-loaded' },
+        { id: 'chat-a', type: 'vlm', state: 'loaded' },
+      ] }));
+    }
+    return new Response(JSON.stringify({ data: [{ id: 'embed' }, { id: 'chat-b' }, { id: 'chat-a' }] }));
+  };
+  const found = await detectLocalServer('', { fetcher });
+  assert.equal(found.base, 'http://127.0.0.1:1235/v1');
+  assert.deepEqual(found.models.map((item) => item.id), ['chat-a', 'chat-b']);
+  assert.equal(found.models[0].loaded, true);
 });
 
 test('chat addresses must be safe', () => {

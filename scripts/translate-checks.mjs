@@ -186,6 +186,27 @@ const checks = {
     $('btn-close-translate').click();
     return expect({ 'not explained': error.includes('修改'), overwritten: text() === '别处改过的内容' });
   },
+  async localModel() {
+    await fresh();
+    service = (call) => {
+      if (String(call.host).includes('1234')) throw new TypeError('offline');
+      if (!call.body) return json(200, { data: [{ id: 'local-chat' }] });
+      return completion(call.body);
+    };
+    await open('local');
+    await until(() => $('translate-local-model').value === 'local-chat', 'the local model');
+    const notice = $('translate-notice').textContent;
+    start();
+    await done();
+    const call = calls.find((item) => item.body);
+    return expect({
+      'text left the computer': notice.includes('这台电脑') && !notice.includes('第三方'),
+      'wrong host': call?.host === '127.0.0.1:1235',
+      'model missing': call?.body?.model === 'local-chat',
+      'key sent': !call?.init?.headers?.authorization,
+      'not appended': text().includes(MARK),
+    });
+  },
   async chatKey() {
     await fresh();
     await open('chat');

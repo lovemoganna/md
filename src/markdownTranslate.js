@@ -10,9 +10,7 @@ import { TOC_OPEN, TOC_CLOSE } from './markdownFormat.js';
 export const TRANSLATION_MARK = '<!-- english-translation -->';
 export const CAPTION_MARK = '— English —';
 const MARK_LINE = /^ {0,3}<!--\s*english-translation\s*-->\s*$/i;
-const PAGE_BREAK = /^\s*<!--\s*pagebreak\s*-->\s*$/i;
 const FRONT_MATTER = /^\uFEFF?---[ \t]*\n[a-z_][\w-]*:(?:[ \t][^\n]*)?\n(?:(?:[A-Za-z_][\w-]*:(?:[ \t][^\n]*)?|[ \t]+\S[^\n]*|- [^\n]*|#[^\n]*)\n)*(?:---|\.\.\.)[ \t]*(?:\n|$)/;
-const CALLOUTS = { NOTE: 'Note', TIP: 'Tip', IMPORTANT: 'Important', WARNING: 'Warning', CAUTION: 'Caution' };
 
 const HAN = /[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff]/;
 export const hasChinese = (text) => HAN.test(text || '');
@@ -557,14 +555,12 @@ export function withTranslation(markdown, english) {
   const { original, at } = splitTranslation(text);
   const base = (at >= 0 ? original : text).replace(/\s+$/, '');
   const lines = base.split('\n');
-  const { kinds, open } = scan(lines);
-  const paged = lines.some((line, i) => kinds[i] === 'comment' && PAGE_BREAK.test(line));
-  const lastLine = lines.at(-1) || '';
+  const { open } = scan(lines);
   const parts = [base];
   if (open) parts[0] += `\n${open}`;
   parts.push(TRANSLATION_MARK);
-  if (paged) parts.push('<!-- pagebreak -->');
-  if (paged || open || !isRule(lastLine)) parts.push('---');
+  // The English section starts its own page, the same way a page break does in the original.
+  parts.push('<!-- pagebreak -->');
   parts.push(english.trim());
   return `${parts.join('\n\n')}\n`;
 }
@@ -611,8 +607,8 @@ export function planArticle(markdown) {
   let inToc = false;
   for (let i = 0; i < lines.length; i++) {
     const line = lines[i];
-    if (line.trim() === TOC_OPEN && kinds[i] === 'comment') { inToc = true; continue; }
-    if (inToc && line.trim() === TOC_CLOSE) { inToc = false; continue; }
+    if (line.trim() === TOC_OPEN && kinds[i] === 'comment') { inToc = true; emit(line); continue; }
+    if (inToc && line.trim() === TOC_CLOSE) { inToc = false; emit(line); continue; }
     if (kinds[i] !== 'prose') { emit(line); table = false; prevBlank = true; continue; }
 
     const q = quotePrefix(line);
@@ -640,7 +636,7 @@ export function planArticle(markdown) {
     }
 
     if (q && (m = /^(\s*\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\])[ \t]*(.*)$/i.exec(body))) {
-      emit(q, m[1], ' ', m[3].trim() ? unit(m[3], 'heading') : CALLOUTS[m[2].toUpperCase()]);
+      emit(q, m[1], m[3].trim() ? [' ', unit(m[3], 'heading')] : '');
       continue;
     }
     if ((m = /^( {0,3}#{1,6}[ \t]+)(.*?)((?:[ \t]+#+)?[ \t]*)$/.exec(body))) {
