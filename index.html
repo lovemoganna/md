@@ -25,6 +25,7 @@
     <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/></symbol>
     <symbol id="icon-present" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8M10.5 7.5v5l4-2.5z"/></symbol>
+    <symbol id="icon-translate" viewBox="0 0 24 24"><path d="m5 8 6 6M4 14l6-6 2-3M2 5h12M7 2h1M22 22l-5-10-5 10M14 18h6"/></symbol>
     <symbol id="icon-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
     <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
     <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
@@ -108,7 +109,7 @@
 
       <!-- Left Pane: Markdown Editor + Quick Insert Toolbar -->
       <section id="editor-pane" class="editor-pane" aria-label="Markdown 编辑器">
-        <div class="pane-head"><h2 id="active-doc-title" class="pane-title"></h2><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div>
+        <div class="pane-head"><h2 id="active-doc-title" class="pane-title"></h2><div class="pane-actions"><button type="button" id="btn-translate" class="md-tool-btn" aria-label="英文版：在文末追加英文译文" aria-haspopup="dialog" title="在文末追加英文译文"><svg class="icon" aria-hidden="true"><use href="#icon-translate"/></svg>英文版</button><button type="button" id="btn-import-md" class="md-tool-btn" title="导入本地 Markdown 文件">导入</button></div></div>
         <input type="file" id="file-import-input" accept=".md,.markdown,.txt,.org" hidden />
         <div class="publish-fields" aria-label="发布信息">
           <div class="publish-field">
@@ -176,6 +177,11 @@
           <button type="button" id="btn-replace-all" class="md-tool-btn">全部</button>
           <button type="button" id="btn-find-close" class="md-tool-btn" aria-label="关闭查找">关闭</button>
           <span id="find-status" class="find-status" role="status"></span>
+        </div>
+        <div id="translate-bar" class="translate-bar" hidden>
+          <span id="translate-bar-text" role="status"></span>
+          <button type="button" id="btn-translate-undo" class="mini-action-btn">撤销译文</button>
+          <button type="button" id="btn-translate-dismiss" class="panel-close" aria-label="关闭译文提示"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
         </div>
         <div class="editor-textarea-wrap">
           <pre id="md-editor-highlight" class="md-editor-highlight" aria-hidden="true"></pre>
@@ -787,6 +793,64 @@
         </label>
         <label>JPEG 质量 <input id="page-quality" type="number" min="0.5" max="1" step="0.01" /></label>
       </div>
+    </dialog>
+
+    <dialog id="translate-modal" aria-labelledby="translate-title">
+      <div class="modal-head">
+        <h2 id="translate-title">追加英文版</h2>
+        <button type="button" id="btn-close-translate" class="panel-close" aria-label="关闭"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg></button>
+      </div>
+      <form id="translate-form" class="modal-body translate-body" novalidate>
+        <div class="delivery-document">
+          <strong id="translate-doc"></strong>
+          <span id="translate-meta"></span>
+        </div>
+        <div id="translate-existing" class="translate-existing" hidden>
+          <p class="delivery-note">这篇文章已经有英文版。重新翻译会替换文末的译文，不会再追加一份。</p>
+          <div class="translate-row">
+            <button type="button" id="btn-translate-locate" class="mini-action-btn">查看译文</button>
+            <button type="button" id="btn-translate-remove" class="mini-action-btn">删除译文</button>
+          </div>
+        </div>
+        <fieldset id="translate-options" class="translate-options">
+          <legend class="sr-only">翻译设置</legend>
+          <label class="field-item"><span>翻译方式</span><span class="select-wrap"><select id="translate-engine">
+            <option value="browser">浏览器内置翻译（免费，本机完成）</option>
+            <option value="mymemory">MyMemory（免费，无需密钥）</option>
+            <option value="chat">大模型 API（自备密钥，质量更好）</option>
+          </select></span></label>
+          <div id="translate-chat" class="translate-options" hidden>
+            <div class="translate-pair">
+              <label class="field-item"><span>服务商</span><span class="select-wrap"><select id="translate-provider"></select></span></label>
+              <label class="field-item"><span>模型</span><input id="translate-model" type="text" autocomplete="off" spellcheck="false" autocapitalize="off" /></label>
+            </div>
+            <label id="translate-base-field" class="field-item" hidden><span>接口地址</span><input id="translate-base" type="url" autocomplete="off" spellcheck="false" placeholder="https://example.com/v1" /></label>
+            <label class="field-item"><span>API Key</span><input id="translate-key" type="password" autocomplete="off" spellcheck="false" data-1p-ignore data-lpignore="true" /></label>
+            <div class="translate-row">
+              <button type="button" id="translate-remember" class="chip-toggle" aria-pressed="false">在本机记住密钥</button>
+              <button type="button" id="btn-translate-forget" class="text-link-btn">清除密钥</button>
+            </div>
+            <p id="translate-key-note" class="delivery-note"></p>
+          </div>
+          <div id="translate-caption-row" class="translate-row" hidden>
+            <button type="button" id="translate-caption" class="chip-toggle" aria-pressed="true">同时翻译 LinkedIn 配文</button>
+          </div>
+        </fieldset>
+        <div id="translate-notice" class="translate-notice" aria-live="polite">
+          <strong id="translate-notice-title"></strong>
+          <p id="translate-notice-text"></p>
+        </div>
+        <p id="translate-hint" class="delivery-note"></p>
+        <div id="translate-progress-box" class="translate-progress-box" hidden>
+          <div id="translate-progress" class="translate-progress" role="progressbar" aria-label="翻译进度" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><div id="translate-progress-fill"></div></div>
+          <p id="translate-status" class="delivery-note" role="status"></p>
+        </div>
+        <p id="translate-error" class="export-warning" role="alert" hidden></p>
+        <div class="translate-actions">
+          <button type="button" id="btn-translate-cancel" class="mini-action-btn">取消</button>
+          <button type="submit" id="btn-translate-start" class="translate-start">翻译并追加</button>
+        </div>
+      </form>
     </dialog>
 
     <dialog id="slideshow" aria-label="幻灯片放映" tabindex="-1">

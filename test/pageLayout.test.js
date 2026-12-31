@@ -108,7 +108,7 @@ async function inBrowser(browser, path, limit = 150000) {
       name: 'page-layout-checks',
       // Installed fonts only, so results do not depend on the network.
       transformIndexHtml: (html) => html.replace(/<link[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>/g, '')
-        .replace('</body>', `<script type="module" src="/scripts/${path.includes('slides') ? 'slideshow' : 'export-flow'}-checks.mjs"></script></body>`),
+        .replace('</body>', `<script type="module" src="/scripts/${path.includes('slides') ? 'slideshow' : path.includes('translate') ? 'translate' : 'export-flow'}-checks.mjs"></script></body>`),
       configureServer(dev) {
         dev.middlewares.use('/checks', (request, response) => {
           response.setHeader('content-type', 'text/html; charset=utf-8');
@@ -169,6 +169,7 @@ const suites = [
   { title: 'pages keep their content and layout', path: '/checks', least: 20 },
   { title: 'repeated exports of a photo article stay complete', path: '/', least: 9 },
   { title: 'slides fit and play', path: '/?slides', least: 22 },
+  { title: 'an English translation can be appended', path: '/?translate', least: 11 },
 ];
 
 for (const browser of browsers) {

@@ -20,7 +20,7 @@ html, body {
   outline-offset: 2px;
 }
 /* Firefox also stops at areas that scroll. */
-:is(.style-drawer-scroll, #doc-list-container, #toc-list-container, #publish-modal):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
+:is(.style-drawer-scroll, #doc-list-container, #toc-list-container, #publish-modal, #translate-modal):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .top-navbar :focus-visible,
 .sim-dark-bg :is(.preview-scroll-container, .floating-up-btn):focus-visible { outline-color: var(--focus-ring-inverse); }
 
@@ -58,7 +58,7 @@ html, body {
 /* :where() keeps the shared rules at zero specificity, so a component can refine them. */
 :where(.top-action-btn, .sidebar-trigger-btn, .view-tab, .device-btn, .md-tool-btn, .editor-more summary,
 .mini-action-btn, .toc-item-btn, .doc-item-btn, .panel-close, .style-cat-tab, .text-link-btn, .seg-pill,
-.chip-toggle, .user-preset-pill, .proof-compare, .component-nav-button, .floating-up-btn, .slide-btn) {
+.chip-toggle, .user-preset-pill, .proof-compare, .component-nav-button, .floating-up-btn, .slide-btn, .translate-start) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -83,12 +83,12 @@ html, body {
 }
 
 :where(.mini-action-btn, .panel-close, .seg-pill, .chip-toggle, .user-preset-pill, .proof-compare,
-.component-nav-button, .floating-up-btn, #btn-import-md) {
+.component-nav-button, .floating-up-btn, #btn-import-md, #btn-translate) {
   border-color: var(--border-control);
   background: var(--bg-control);
 }
 :where(.mini-action-btn, .panel-close, .seg-pill, .chip-toggle, .user-preset-pill, .proof-compare,
-.component-nav-button, .floating-up-btn, #btn-import-md):hover:not(:disabled) {
+.component-nav-button, .floating-up-btn, #btn-import-md, #btn-translate):hover:not(:disabled) {
   border-color: var(--border-active);
   background: var(--bg-hover);
   color: var(--text-strong);
@@ -329,7 +329,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   background: var(--bg-editor);
   container-type: size;
 }
-#btn-import-md { flex: none; }
+#btn-import-md, #btn-translate { flex: none; }
+.pane-actions { display: flex; flex: none; gap: var(--space-8); }
 .editor-toolbar {
   position: relative;
   z-index: var(--layer-toolbar);
@@ -785,6 +786,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 /* Export dialog and messages ------------------------------------------------ */
 
 #publish-modal,
+#translate-modal,
 #page-config-modal {
   width: min(520px, calc(100% - var(--space-24)));
   max-width: none;
@@ -800,7 +802,12 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   box-shadow: var(--shadow-dialog);
 }
 #publish-modal::backdrop,
+#translate-modal::backdrop,
 #page-config-modal::backdrop { background: var(--bg-scrim); }
+/* The title stays put while the form scrolls, so a scrolled field is never hidden under it. */
+#translate-modal[open] { display: flex; flex-direction: column; overflow: hidden; }
+#translate-modal .modal-head { position: static; flex: none; }
+#translate-modal .modal-body { flex: 1 1 auto; min-height: 0; overflow: auto; overscroll-behavior: contain; }
 .modal-head {
   position: sticky;
   z-index: 1;
@@ -896,6 +903,54 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   box-shadow: var(--shadow-overlay);
   overflow-wrap: anywhere;
 }
+
+/* English translation ------------------------------------------------------- */
+
+.translate-body { grid-template-columns: minmax(0, 1fr); gap: var(--space-12); }
+.translate-options, .translate-existing, .translate-progress-box {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: var(--space-10);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.translate-pair { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--space-10); }
+.translate-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-8) var(--space-12); }
+#translate-modal input::placeholder { color: var(--text-muted); }
+.translate-notice {
+  display: grid;
+  gap: var(--space-4);
+  padding: var(--space-10) var(--space-12);
+  border: 1px solid var(--border-light);
+  border-radius: var(--radius-control);
+  background: var(--bg-selected);
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
+}
+.translate-notice[data-remote] { border-color: var(--border-field); background: var(--bg-control); }
+.translate-notice strong { font: var(--type-body-strong); }
+.translate-notice p { margin: 0; color: var(--text-secondary); font: var(--type-caption); }
+.translate-progress { height: 6px; overflow: hidden; border-radius: var(--radius-round); background: var(--bg-hover); }
+#translate-progress-fill { width: 0; height: 100%; background: var(--bg-primary); }
+#translate-error { margin: 0; border-color: var(--text-danger); color: var(--text-danger); font: var(--type-body); }
+.translate-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--space-8); }
+.translate-start { border-color: var(--bg-primary); background: var(--bg-primary); color: var(--text-inverse); font: var(--type-body-strong); }
+.translate-start:hover:not(:disabled) { border-color: var(--bg-primary-hover); background: var(--bg-primary-hover); }
+.translate-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-8);
+  flex: none;
+  padding: var(--space-6) var(--space-20);
+  border-bottom: 1px solid var(--border-light);
+  background: var(--bg-selected);
+  color: var(--text-strong);
+  font: var(--type-caption);
+}
+#translate-bar-text { flex: 1 1 10em; min-width: 0; overflow-wrap: anywhere; }
 
 /* Slideshow ----------------------------------------------------------------- */
 
@@ -1023,7 +1078,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   .proof-info { padding-block: var(--space-4); }
   .publish-fields { padding-inline: var(--space-12); }
   .publish-check { padding-inline: var(--space-12); }
-  .editor-find { padding-inline: var(--space-12); }
+  .editor-find, .translate-bar { padding-inline: var(--space-12); }
+  .translate-pair { grid-template-columns: minmax(0, 1fr); }
 
   /* The sheet sits below the preview in the same column, so it cannot cover the article.
      The canvas keeps its minimum height and the sheet gives way. */
@@ -1117,7 +1173,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 @media (forced-colors: active) {
   .app-shell :is([aria-pressed="true"], [aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .app-shell [aria-current="true"] > * { color: inherit; }
-  #slide-progress-fill { forced-color-adjust: none; background: Highlight; }
+  #slide-progress-fill, #translate-progress-fill { forced-color-adjust: none; background: Highlight; }
   :is(.swatch-dot, .color-well-swatch) { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {

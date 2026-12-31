@@ -37,7 +37,8 @@ export function stripMarkdown(markdown) {
 }
 
 export function derivedDigest(markdown, title) {
-  let text = stripMarkdown(markdown);
+  // An appended English translation is not part of the summary.
+  let text = stripMarkdown((markdown || '').replace(/\n+<!-- english-translation -->[\s\S]*$/, ''));
   const heading = collapseSpace(title);
   if (heading && text.startsWith(heading)) text = text.slice(heading.length).trim();
   return Array.from(text).slice(0, WECHAT_DIGEST_LIMIT).join('');

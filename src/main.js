@@ -61,6 +61,7 @@ import { createExportImages, missingImagesWarning } from './exportImages.js';
 import { pdfFromPageImages } from './pagePdf.js';
 import { zipStore } from './zipStore.js';
 import { createSlideshow } from './slideshow.js';
+import { createTranslateDialog } from './translateDialog.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
 const STORAGE_KEY_ACTIVE_DOC = 'wechat_md_studio_active_doc_v2';
@@ -329,7 +330,8 @@ const editorHighlight = bindEditorHighlight(
 // moves only when it has to, because screen readers may miss one that was just inserted.
 function placeToasts() {
   const show = document.getElementById('slideshow');
-  const host = show.open ? show : dom.publishModal.open ? dom.publishModal : dom.appShell;
+  const translate = document.getElementById('translate-modal');
+  const host = show.open ? show : dom.publishModal.open ? dom.publishModal : translate.open ? translate : dom.appShell;
   if (dom.toastRoot.parentElement !== host) host.append(dom.toastRoot);
 }
 
@@ -1347,6 +1349,7 @@ const removedContentNote = (tags) => `出于安全，文稿里的部分 ${tags.m
 function renderPreview() {
   clearRenderTimer();
   editorHighlight.paint();
+  translateDialog?.refresh();
   const started = performance.now();
   const style = state.beforeProof ? state.proofBaseline : state.style;
   const markdown = state.specimenActive ? COMPONENT_SPECIMENS[state.activeComponent] : state.markdown;
@@ -1837,6 +1840,7 @@ function bindEvents() {
   dom.editorInput.addEventListener('input', () => {
     state.markdown = dom.editorInput.value;
     editorHighlight.paint();
+    translateDialog?.refresh();
     scheduleRender();
   });
 
@@ -2153,6 +2157,7 @@ function bindEvents() {
     if (event.target.closest('.editor-more-options button')) more.open = false;
   });
   document.addEventListener('keydown', (event) => {
+    if (translateDialog?.isOpen()) return;
     if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'f' && !dom.publishModal.open) {
       const editorVisible = document.getElementById('editor-pane')?.checkVisibility();
       if (editorVisible) {
@@ -3576,6 +3581,70 @@ function bindSlideshow() {
   });
 }
 
+let translateDialog = null;
+
+/** Change only the part that differs, as one step on the editor's undo stack. */
+function editEditorText(next) {
+  const area = dom.editorInput;
+  const old = area.value;
+  if (old === next) return;
+  let start = 0;
+  const limit = Math.min(old.length, next.length);
+  while (start < limit && old[start] === next[start]) start++;
+  let end = 0;
+  while (end < limit - start && old[old.length - 1 - end] === next[next.length - 1 - end]) end++;
+  const stop = old.length - end;
+  const insert = next.slice(start, next.length - end);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(start, stop);
+  document.execCommand(insert ? 'insertText' : 'delete', false, insert);
+  if (area.value !== next) {
+    area.value = next;
+    editorHighlight.paint();
+  }
+  state.markdown = area.value;
+}
+
+function bindTranslation() {
+  translateDialog = createTranslateDialog({
+    snapshot: () => {
+      const { title, caption } = currentPublishFields();
+      return { id: state.activeDocId, markdown: dom.editorInput.value, caption, title };
+    },
+    apply({ markdown, caption }, { undo = false } = {}) {
+      const draft = activeDraft();
+      if (caption !== undefined && draft) {
+        draft.caption = caption;
+        stampDraft(draft);
+      }
+      if (undo && dom.editorInput.value !== markdown) {
+        dom.editorInput.focus({ preventScroll: true });
+        document.execCommand('undo');
+        if (dom.editorInput.value !== markdown) {
+          dom.editorInput.value = markdown;
+          editorHighlight.paint();
+        }
+        state.markdown = markdown;
+      } else editEditorText(markdown);
+      renderPreview();
+    },
+    reveal(offset) {
+      const area = dom.editorInput;
+      const line = area.value.indexOf('\n---\n', offset);
+      const target = line >= 0 && line - offset < 80 ? Math.min(area.value.length, line + 6) : offset;
+      revealEditorOffset(target);
+      area.setSelectionRange(target, target);
+    },
+    notify: showToast,
+    onToggle: placeToasts,
+  });
+  document.getElementById('btn-translate').addEventListener('click', () => {
+    flushRender();
+    showCurrentProof();
+    translateDialog.open();
+  });
+}
+
 function init() {
   window.addEventListener('storage', adoptOtherTabChanges);
   window.addEventListener('pagehide', flushRender);
@@ -3593,6 +3662,7 @@ function init() {
   bindEvents();
   bindPublishing();
   bindSlideshow();
+  bindTranslation();
   watchForBuildUpdate();
   if (loadedDocs.recovered) showToast('文稿库数据已损坏，原始内容已保留为一篇文稿');
 }

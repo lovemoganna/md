@@ -524,7 +524,7 @@ const tokensToText = (tokens) => tokens.map((token) => {
 }).join('');
 
 // Prose such as \(见附录\) and \[TODO\] uses the same escapes as LaTeX delimiters.
-function isLatex(text, evidence) {
+export function isLatex(text, evidence) {
   if (!text.trim() || text.includes('://')) return false;
   const tex = text.replaceAll('\\_', '');
   // Chat assistants write \[ x \] with inner spaces, escaped brackets have none.
@@ -1510,6 +1510,8 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
 
     html(token) {
       if (/^\s*<a\s+id=["']org[a-z0-9]+["']\s*><\/a>\s*$/i.test(token.text)) return '';
+      // Marks where an appended translation starts; only the editor needs it.
+      if (/^\s*<!--\s*english-translation\s*-->\s*$/i.test(token.text)) return '';
       // A manual page break is hidden in the article and only used when paging.
       if (/^\s*<!--\s*pagebreak\s*-->\s*$/i.test(token.text)) return '<div class="article-page-break" data-page-break="" hidden></div>';
       // Common bare tags get the same look as their Markdown counterparts.

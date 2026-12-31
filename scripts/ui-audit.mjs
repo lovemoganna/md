@@ -51,6 +51,17 @@ const LONG_TITLE = `# ${'很长的文章标题没有任何空格'.repeat(6)}aver
 const slides = (then = '') => `document.documentElement.requestFullscreen = () => Promise.reject(new Error('audit')); ${click('btn-slideshow')}
   new Promise((resolve) => { const wait = () => (document.querySelector('#slide-frame .slide-page') ? resolve() : setTimeout(wait, 50)); wait(); }).then(() => { ${then} });`;
 
+// A stand-in translation service, so the audit sends nothing.
+const translate = (then = '', reply = `new Response(JSON.stringify({ responseStatus: 200, responseData: { translatedText: 'Translated text' } }))`) => `(() => {
+  const $ = (id) => document.getElementById(id);
+  Object.defineProperty(window, 'Translator', { value: undefined, configurable: true });
+  window.fetch = async () => ${reply};
+  const pick = (id, value) => { $(id).value = value; $(id).dispatchEvent(new Event('change')); };
+  $('input-publish-caption').value = '分享一篇文章'; $('input-publish-caption').dispatchEvent(new Event('input'));
+  $('btn-translate').click();
+  return new Promise((resolve) => { const wait = () => ($('translate-modal').open ? resolve() : setTimeout(wait, 50)); wait(); }).then(() => { ${then} });
+})();`;
+
 const STATES = {
   write: '',
   'write-empty': type(''),
@@ -80,6 +91,11 @@ const STATES = {
   'export-long-title': `${type(LONG_TITLE)} ${click('btn-publish-modal')}`,
   toast: `${click('btn-toggle-sidebar')} ${click('btn-new-doc')}`,
   update: `document.getElementById('build-update').hidden = false;`,
+  translate: translate(),
+  'translate-api': translate(`pick('translate-engine', 'chat'); pick('translate-provider', 'custom'); $('translate-key').value = 'x'; $('translate-remember').click(); $('btn-translate-start').click();`),
+  'translate-busy': translate(`$('btn-translate-start').click();`, 'new Promise(() => {})'),
+  'translate-existing': `${type('# 标题\n\n正文\n\n<!-- english-translation -->\n\n---\n\n# Title')} ${translate()}`,
+  'write-translated': translate(`$('btn-translate-start').click();`),
   slides: slides(),
   'slides-overview': slides(click('slide-overview-toggle')),
   'slides-settings': slides(`${click('slide-settings-toggle')} ${click('slide-dark')}`),
@@ -96,7 +112,8 @@ const expected = (state) => {
     'style-light-color': '#color-contrast-hint', 'style-css-contrast': '#css-contrast-hint', 'export-contrast': '#modal-contrast-note',
     'export-toast': '.toast-item', toast: '.toast-item', update: '#build-update',
     'slides-overview': '#slide-overview', 'slides-settings': '#slide-settings',
-  }[state] || { slides: '#slide-frame .slide-page', write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
+    'translate-api': '#translate-error', 'translate-busy': '#translate-progress-box', 'translate-existing': '#translate-existing', 'write-translated': '#translate-bar',
+  }[state] || { translate: '#translate-modal', slides: '#slide-frame .slide-page', write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
 };
 
 /** Runs in the page. Article content is measured separately by article-audit.mjs. */
