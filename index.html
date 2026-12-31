@@ -24,6 +24,12 @@
     <symbol id="icon-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol>
     <symbol id="icon-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
     <symbol id="icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1L5 6M10 11v6M14 11v6"/></symbol>
+    <symbol id="icon-present" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="12" rx="2"/><path d="M12 16v4M8 20h8M10.5 7.5v5l4-2.5z"/></symbol>
+    <symbol id="icon-play" viewBox="0 0 24 24"><path d="M7 4.5v15l12-7.5z"/></symbol>
+    <symbol id="icon-pause" viewBox="0 0 24 24"><path d="M8 5v14M16 5v14"/></symbol>
+    <symbol id="icon-list" viewBox="0 0 24 24"><path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/></symbol>
+    <symbol id="icon-expand" viewBox="0 0 24 24"><path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/></symbol>
+    <symbol id="icon-shrink" viewBox="0 0 24 24"><path d="M9 4v5H4M15 4v5h5M9 20v-5H4M15 20v-5h5"/></symbol>
   </svg>
   <div id="app-shell" class="app-shell mode-split drawer-closed">
     <header class="top-navbar">
@@ -56,6 +62,10 @@
       </div>
 
       <div class="top-right-actions">
+        <button type="button" id="btn-slideshow" class="top-action-btn" aria-label="放映幻灯片" title="放映幻灯片（Alt+P）">
+          <svg class="icon" aria-hidden="true"><use href="#icon-present"/></svg>
+          <span>放映</span>
+        </button>
         <button type="button" id="btn-copy-wechat" class="top-action-btn" title="复制带样式的文章">
           <span>复制排版</span>
         </button>
@@ -150,7 +160,7 @@
             <button type="button" data-md="hr" class="md-tool-btn" title="分割线">分割线</button>
             <button type="button" data-md="link" class="md-tool-btn" title="插入 Markdown 链接">链接</button>
               <button type="button" id="btn-insert-image" class="md-tool-btn" title="插入本地图片">图片</button>
-              <button type="button" id="btn-page-break" class="md-tool-btn" title="在光标处插入或删除分页标记">分页</button>
+              <button type="button" id="btn-page-break" class="md-tool-btn" title="在光标处插入或删除分页标记，放映幻灯片时也在这里换页">分页</button>
               <button type="button" id="btn-pangu-format" class="md-tool-btn" title="调整中英文与数字之间的空格">中英空格</button>
             </div>
           </details>
@@ -776,6 +786,56 @@
           </select>
         </label>
         <label>JPEG 质量 <input id="page-quality" type="number" min="0.5" max="1" step="0.01" /></label>
+      </div>
+    </dialog>
+
+    <dialog id="slideshow" aria-label="幻灯片放映" tabindex="-1">
+      <div id="slide-stage" class="slide-stage">
+        <div id="slide-frame" class="slide-frame"></div>
+        <p id="slide-message" class="slide-message" role="status" hidden></p>
+      </div>
+      <div id="slide-progress" class="slide-progress" role="progressbar" aria-label="放映进度" aria-valuemin="0" aria-valuemax="1" aria-valuenow="0"><div id="slide-progress-fill"></div></div>
+      <div class="slide-bar">
+        <div class="slide-group" role="group" aria-label="翻页">
+          <button type="button" id="slide-prev" class="slide-btn" aria-label="上一页" title="上一页（←）"><svg class="icon" aria-hidden="true"><use href="#icon-left"/></svg></button>
+          <span id="slide-count" class="slide-count">0 / 0</span>
+          <button type="button" id="slide-next" class="slide-btn" aria-label="下一页" title="下一页（→ 或空格）"><svg class="icon" aria-hidden="true"><use href="#icon-right"/></svg></button>
+        </div>
+        <span id="slide-status" class="sr-only" role="status"></span>
+        <div class="slide-group" role="group" aria-label="放映控制">
+          <button type="button" id="slide-autoplay" class="slide-btn" aria-pressed="false" aria-label="自动播放" title="自动播放（A）"><svg class="icon" aria-hidden="true"><use href="#icon-play"/></svg><span class="slide-btn-text">自动播放</span></button>
+          <button type="button" id="slide-overview-toggle" class="slide-btn" aria-expanded="false" aria-controls="slide-overview" aria-label="目录" title="幻灯片目录（O）"><svg class="icon" aria-hidden="true"><use href="#icon-list"/></svg><span class="slide-btn-text">目录</span></button>
+          <button type="button" id="slide-settings-toggle" class="slide-btn" aria-expanded="false" aria-controls="slide-settings" aria-label="设置" title="放映设置"><svg class="icon" aria-hidden="true"><use href="#icon-sliders"/></svg><span class="slide-btn-text">设置</span></button>
+          <button type="button" id="slide-fullscreen" class="slide-btn" aria-pressed="false" aria-label="全屏" title="全屏（F）"><svg class="icon" aria-hidden="true"><use href="#icon-expand"/></svg><span class="slide-btn-text">全屏</span></button>
+          <button type="button" id="slide-exit" class="slide-btn" aria-label="退出放映" title="退出放映（Esc）"><svg class="icon" aria-hidden="true"><use href="#icon-close"/></svg><span class="slide-btn-text">退出</span></button>
+        </div>
+      </div>
+      <div id="slide-overview" class="slide-panel" role="region" aria-label="幻灯片目录" hidden>
+        <h2>幻灯片目录</h2>
+        <ol id="slide-overview-list"></ol>
+      </div>
+      <div id="slide-settings" class="slide-panel" role="region" aria-label="放映设置" hidden>
+        <h2>放映设置</h2>
+        <label class="component-field"><span>换页方式</span><span class="select-wrap"><select id="slide-split" aria-describedby="slide-split-hint"></select></span></label>
+        <p id="slide-split-hint" class="theme-subtitle-hint"></p>
+        <div class="component-field-grid">
+          <label class="component-field"><span>字号</span><span class="select-wrap"><select id="slide-size"></select></span></label>
+          <label class="component-field"><span>版面</span><span class="select-wrap"><select id="slide-shape">
+            <option value="auto">自动</option><option value="wide">16:9</option><option value="fill">铺满屏幕</option>
+          </select></span></label>
+          <label class="component-field"><span>每页停留</span><span class="select-wrap"><select id="slide-seconds"></select></span></label>
+          <label class="component-field"><span>播完之后</span><span class="select-wrap"><select id="slide-loop">
+            <option value="stop">停在末页</option><option value="loop">从头循环</option>
+          </select></span></label>
+        </div>
+        <div class="toggle-chips-grid"><button type="button" id="slide-dark" class="chip-toggle" aria-pressed="false">深色</button></div>
+        <p class="theme-subtitle-hint">这里的字号只影响放映，复制和导出仍用排版里的字号。</p>
+        <dl class="slide-keys">
+          <dt>下一页</dt><dd>→ ↓ 空格 PageDown，点右侧，向左滑</dd>
+          <dt>上一页</dt><dd>← ↑ Shift+空格 PageUp，点左侧，向右滑</dd>
+          <dt>首末页</dt><dd>Home / End</dd>
+          <dt>其他</dt><dd>A 自动播放，O 目录，F 全屏，Esc 退出</dd>
+        </dl>
       </div>
     </dialog>
 

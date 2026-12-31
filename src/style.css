@@ -58,7 +58,7 @@ html, body {
 /* :where() keeps the shared rules at zero specificity, so a component can refine them. */
 :where(.top-action-btn, .sidebar-trigger-btn, .view-tab, .device-btn, .md-tool-btn, .editor-more summary,
 .mini-action-btn, .toc-item-btn, .doc-item-btn, .panel-close, .style-cat-tab, .text-link-btn, .seg-pill,
-.chip-toggle, .user-preset-pill, .proof-compare, .component-nav-button, .floating-up-btn) {
+.chip-toggle, .user-preset-pill, .proof-compare, .component-nav-button, .floating-up-btn, .slide-btn) {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -897,6 +897,105 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
   overflow-wrap: anywhere;
 }
 
+/* Slideshow ----------------------------------------------------------------- */
+
+#slideshow {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
+  font: var(--type-body);
+}
+#slideshow[open] { display: grid; grid-template: minmax(0, 1fr) auto auto / minmax(0, 1fr); }
+#slideshow::backdrop { background: var(--bg-inverse); }
+#slideshow:focus-visible { outline: none; }
+.slide-bar :focus-visible { outline-color: var(--focus-ring-inverse); }
+.slide-stage {
+  grid-area: 1 / 1;
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  touch-action: pinch-zoom;
+  -webkit-tap-highlight-color: transparent;
+}
+.slide-frame { grid-area: 1 / 1; overflow: hidden; }
+.slide-message {
+  grid-area: 1 / 1;
+  margin: var(--space-16);
+  padding: var(--space-10) var(--space-16);
+  border-radius: var(--radius-container);
+  background: var(--bg-inverse-raised);
+  color: var(--text-inverse);
+  text-align: center;
+}
+.slide-progress { grid-area: 2 / 1; height: 4px; background: var(--bg-inverse-hover); }
+#slide-progress-fill { width: 0; height: 100%; background: var(--bg-highlight); }
+.slide-bar {
+  grid-area: 3 / 1;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4) var(--space-8);
+  padding: var(--space-6) var(--space-12);
+  padding-bottom: max(var(--space-6), env(safe-area-inset-bottom));
+  background: var(--bg-inverse);
+}
+.slide-group { display: flex; align-items: center; gap: var(--space-4); }
+.slide-btn { padding-inline: var(--space-8); color: var(--text-inverse); }
+.slide-btn:hover:not([aria-disabled="true"]) { background: var(--bg-inverse-hover); }
+.slide-btn[aria-disabled="true"] { opacity: var(--opacity-disabled); cursor: default; }
+.slide-btn:is([aria-pressed="true"], [aria-expanded="true"]) {
+  background: var(--bg-selected);
+  color: var(--text-strong);
+  font: var(--type-body-strong);
+}
+.slide-btn:is([aria-pressed="true"], [aria-expanded="true"]):hover { background: var(--bg-highlight); }
+.slide-count { min-width: 56px; font: var(--type-data); text-align: center; white-space: nowrap; }
+
+.slide-panel {
+  grid-area: 1 / 1;
+  align-self: end;
+  justify-self: end;
+  z-index: var(--layer-panel);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: var(--space-10);
+  width: min(380px, calc(100% - var(--space-16)));
+  max-height: calc(100% - var(--space-16));
+  margin: var(--space-8);
+  padding: var(--space-16);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--border-control);
+  border-radius: var(--radius-container);
+  background: var(--bg-panel);
+  color: var(--text-primary);
+  box-shadow: var(--shadow-overlay);
+}
+.slide-panel h2 { margin: 0; color: var(--text-strong); font: var(--type-heading); }
+#slide-overview { position: relative; }
+#slide-overview-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--space-2); margin: 0; padding: 0; list-style: none; }
+.slide-item { display: flex; justify-content: flex-start; gap: var(--space-10); width: 100%; }
+.slide-item[aria-current] { border-color: var(--border-active); background: var(--bg-selected); color: var(--text-strong); font: var(--type-body-strong); }
+.slide-item-number { flex: none; min-width: 2.5em; font: var(--type-data); }
+.slide-item-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.slide-keys { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--space-4) var(--space-10); margin: 0; font: var(--type-caption); }
+.slide-keys dt { color: var(--text-primary); font: var(--type-caption-strong); }
+.slide-keys dd { margin: 0; color: var(--text-secondary); }
+#slideshow .toast-root { bottom: auto; top: var(--space-16); }
+
 /* Breakpoints --------------------------------------------------------------- */
 
 @media (max-width: 1319px) {
@@ -904,6 +1003,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 }
 @media (max-width: 900px) {
   .brand-subtitle { display: none; }
+  #btn-slideshow, .slide-btn { padding-inline: 0; }
+  #btn-slideshow > span, .slide-btn-text { display: none; }
 }
 /* One pane at a time. main.js uses the same width. */
 @media (max-width: 759px) {
@@ -998,6 +1099,7 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 @media (forced-colors: active) {
   .app-shell :is([aria-pressed="true"], [aria-current="true"]) { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .app-shell [aria-current="true"] > * { color: inherit; }
+  #slide-progress-fill { forced-color-adjust: none; background: Highlight; }
   :is(.swatch-dot, .color-well-swatch) { forced-color-adjust: none; }
 }
 @media (prefers-reduced-motion: reduce) {

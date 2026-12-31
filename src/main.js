@@ -60,6 +60,7 @@ import { createExportLock } from './exportLock.js';
 import { createExportImages, missingImagesWarning } from './exportImages.js';
 import { pdfFromPageImages } from './pagePdf.js';
 import { zipStore } from './zipStore.js';
+import { createSlideshow } from './slideshow.js';
 
 const STORAGE_KEY_DEFAULT_STYLE = 'wechat_md_studio_style_v2';
 const STORAGE_KEY_ACTIVE_DOC = 'wechat_md_studio_active_doc_v2';
@@ -327,7 +328,8 @@ const editorHighlight = bindEditorHighlight(
 // An open dialog is in the top layer and would cover the message. The live region
 // moves only when it has to, because screen readers may miss one that was just inserted.
 function placeToasts() {
-  const host = dom.publishModal.open ? dom.publishModal : dom.appShell;
+  const show = document.getElementById('slideshow');
+  const host = show.open ? show : dom.publishModal.open ? dom.publishModal : dom.appShell;
   if (dom.toastRoot.parentElement !== host) host.append(dom.toastRoot);
 }
 
@@ -3164,6 +3166,17 @@ function revealPage(index) {
   scroller.scrollTop += (box.top < view.top) !== tall ? box.top - view.top : box.bottom - view.bottom;
 }
 
+function applyPageCss() {
+  const pageCss = scopePageCss((state.beforeProof ? state.proofBaseline : state.style).customCss);
+  let pageCssTag = document.getElementById('page-custom-css-tag');
+  if (!pageCssTag) {
+    pageCssTag = Object.assign(document.createElement('style'), { id: 'page-custom-css-tag' });
+    dom.customCssTag.after(pageCssTag);
+  }
+  if (pageCssTag.textContent !== pageCss) pageCssTag.textContent = pageCss;
+  return pageCss;
+}
+
 async function refreshPages() {
   const job = ++pageJob;
   const article = dom.previewContent.querySelector('#wechat-article-root');
@@ -3179,13 +3192,7 @@ async function refreshPages() {
   preview.hidden = !pageMode;
   if (!pageMode) return;
   pageConfig = normalizePageConfig({ ...pageConfig, background: state.simDark ? '#191919' : '#FFFFFF' });
-  const pageCss = scopePageCss((state.beforeProof ? state.proofBaseline : state.style).customCss);
-  let pageCssTag = document.getElementById('page-custom-css-tag');
-  if (!pageCssTag) {
-    pageCssTag = Object.assign(document.createElement('style'), { id: 'page-custom-css-tag' });
-    dom.customCssTag.after(pageCssTag);
-  }
-  if (pageCssTag.textContent !== pageCss) pageCssTag.textContent = pageCss;
+  const pageCss = applyPageCss();
   const result = await paginateLoadedArticle(article, pageConfig, { dark: Boolean(state.simDark), customCss: Boolean(pageCss) });
   if (job !== pageJob || !pageMode) return;
   pageNodes = result.pages;
@@ -3525,6 +3532,39 @@ function bindPublishing() {
   document.getElementById('modal-btn-export-assets').addEventListener('click', exportMarkdownBundle);
 }
 
+/** Slides are made from a copy, so the article, its style and the page settings stay as they are. */
+async function loadSlideSource() {
+  if (!(await finishArticle())) return null;
+  const article = dom.previewContent.querySelector('#wechat-article-root');
+  if (!article) return null;
+  const copy = article.cloneNode(true);
+  await resolveLocalImages(copy);
+  await waitForImages(copy);
+  await settleFonts();
+  return { article: copy, dark: Boolean(state.simDark), customCss: Boolean(applyPageCss()) };
+}
+
+function bindSlideshow() {
+  const slideshow = createSlideshow({
+    load: loadSlideSource,
+    isEmpty: () => {
+      flushRender();
+      showCurrentProof();
+      return articleIsEmpty();
+    },
+    notify: showToast,
+    onToggle: placeToasts,
+    reducedMotion: () => reducedMotion.matches,
+  });
+  document.getElementById('btn-slideshow').addEventListener('click', () => slideshow.open());
+  document.addEventListener('keydown', (event) => {
+    if (!event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.code !== 'KeyP') return;
+    if (event.isComposing || state.sidebarOpen || document.querySelector('dialog[open]')) return;
+    event.preventDefault();
+    slideshow.open();
+  });
+}
+
 function init() {
   window.addEventListener('storage', adoptOtherTabChanges);
   window.addEventListener('pagehide', flushRender);
@@ -3541,6 +3581,7 @@ function init() {
   renderPreview();
   bindEvents();
   bindPublishing();
+  bindSlideshow();
   watchForBuildUpdate();
   if (loadedDocs.recovered) showToast('文稿库数据已损坏，原始内容已保留为一篇文稿');
 }

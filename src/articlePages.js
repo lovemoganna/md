@@ -778,7 +778,7 @@ function keepLoadedImages(column) {
   };
 }
 
-function prepare(article, rawConfig, { dark = false, customCss = false } = {}) {
+function prepare(article, rawConfig, { dark = false, customCss = false, slides = false } = {}) {
   const config = normalizePageConfig(rawConfig);
   const doc = article.ownerDocument;
   const source = article.cloneNode(true);
@@ -793,7 +793,7 @@ function prepare(article, rawConfig, { dark = false, customCss = false } = {}) {
   column.append(...source.childNodes);
   host.append(page);
   doc.body.append(host);
-  return { config, dark, source, host, column };
+  return { config, dark, source, host, column, slides };
 }
 
 /**
@@ -801,6 +801,9 @@ function prepare(article, rawConfig, { dark = false, customCss = false } = {}) {
  * and cut it into pages. Manual breaks always start a new page. The result is
  * stable for the same article, fonts and configuration.
  * Articles with images need `paginateLoadedArticle`.
+ * `slides` suits the short sheets of a slideshow: outer margins are dropped,
+ * a picture shrinks to stay below its heading, and long blocks fill the room
+ * left on a sheet. Exported pages never use it.
  */
 export function paginateArticle(article, rawConfig, options) {
   return layOut(prepare(article, rawConfig, options));
@@ -818,7 +821,25 @@ export async function paginateLoadedArticle(article, rawConfig, options) {
   return layOut(stage);
 }
 
-function layOut({ config, dark, source, host, column }) {
+/** Fit a picture into `room` below the content above it. False when it would get too small. */
+function fitBelow(node, room, limit) {
+  const images = node.matches('img') ? [node] : [...node.querySelectorAll('img')];
+  if (images.length !== 1 || !(node.matches('img, figure'))) return false;
+  const image = images[0];
+  const style = getComputedStyle(node);
+  const height = () => node.getBoundingClientRect().height + px(style.marginTop);
+  const own = image.getBoundingClientRect().height;
+  const target = Math.floor(room - (height() - own) - 2);
+  if (target < limit * 0.4) return false;
+  force(image, 'max-height', `${target}px`);
+  force(image, 'height', 'auto');
+  force(image, 'width', 'auto');
+  force(image, 'max-width', '100%');
+  force(image, 'object-fit', 'contain');
+  return height() <= room;
+}
+
+function layOut({ config, dark, source, host, column, slides }) {
   const limit = pageContentHeight(config);
   layoutLimit = limit;
   const pages = [];
@@ -840,7 +861,10 @@ function layOut({ config, dark, source, host, column }) {
     column.replaceChildren();
 
     let current = [];
-    const used = () => column.getBoundingClientRect().height;
+    const used = () => {
+      const last = slides && column.lastElementChild;
+      return column.getBoundingClientRect().height - (last ? Math.max(0, px(getComputedStyle(last).marginBottom)) : 0);
+    };
     const fits = () => used() <= limit + 0.5;
     const commit = () => {
       if (!current.length) return;
@@ -851,7 +875,7 @@ function layOut({ config, dark, source, host, column }) {
     // `node` is the last child of the column. The head is checked in place.
     const splitInPlace = (node, minimum) => {
       const style = getComputedStyle(node);
-      let bottom = column.getBoundingClientRect().top + limit - px(style.marginBottom);
+      let bottom = column.getBoundingClientRect().top + limit - (slides ? 0 : px(style.marginBottom));
       for (let attempt = 0; attempt < 6; attempt++) {
         const parts = splitNode(node, bottom, minimum);
         if (!parts) return null;
@@ -876,6 +900,7 @@ function layOut({ config, dark, source, host, column }) {
         continue;
       }
       column.append(node);
+      if (slides && !current.length && node.style && !node.hasAttribute('data-page-scaled')) force(node, 'margin-top', '0');
       if (fits()) {
         current.push(node);
         continue;
@@ -893,7 +918,13 @@ function layOut({ config, dark, source, host, column }) {
         const tall = whole > limit;
         // Fill the rest of the page when the block would be cut anyway or
         // would leave its heading behind.
-        const wanted = onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
+        if (slides && (onlyLeads || room >= limit * 0.6) && fitBelow(node, room, limit) && fits()) {
+          current.push(node);
+          continue;
+        }
+        const fills = slides && node.matches('ul, ol, blockquote, .wechat-code-card, .article-table, .article-callout, .article-notes, .article-footnotes')
+          && whole > limit * 0.4 && room >= limit * 0.3;
+        const wanted = fills || onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
         const parts = wanted ? splitInPlace(node, onlyLeads ? 1 : 3) : null;
         if (parts) {
           current.push(parts.head);
@@ -926,6 +957,7 @@ function layOut({ config, dark, source, host, column }) {
     const { page: sheet, body } = pageShell(source, config, dark, index + 1, all.length);
     body.append(...nodes);
     images.clean(body);
+    if (slides && nodes.at(-1)?.style) force(nodes.at(-1), 'margin-bottom', '0');
     layoutFonts.set(sheet, fonts);
     return sheet;
   });
