@@ -2,10 +2,10 @@
 
 import { fontsChangedSince } from './articlePages.js';
 import {
-  AUTOPLAY_SECONDS, SLIDE_SIZES, SPLIT_MODES, autoplayNext, clampIndex, clickAction, keyAction,
+  AUTOPLAY_SECONDS, SLIDE_SIZES, SPLIT_MODES, autoplayNext, clampIndex, clickAction, isUndoKey, keyAction,
   normalizeSlideSettings, relocate, slideSheet, swipeAction,
 } from './slideDeck.js';
-import { hasSlides, layOutSlides } from './slideLayout.js';
+import { hasSlides, layOutSlides, slideOfAnchor } from './slideLayout.js';
 
 const STORE_KEY = 'wechat_md_studio_slides_v1';
 const INTERACTIVE = 'a[href], button, video, audio, iframe, summary, label';
@@ -26,7 +26,7 @@ const fullscreenElement = () => document.fullscreenElement || document.webkitFul
 const canFullscreen = () => Boolean(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 
 /**
- * `load` resolves to { article, dark, customCss } once the article is complete,
+ * `load` resolves to { article, dark, customCss, headings } once the article is complete,
  * or to null. `notify` shows a message. `onToggle` runs after opening and closing.
  */
 export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, reducedMotion = () => false }) {
@@ -64,7 +64,13 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   let press = null;
   let touched = false;
   let active = false;
+  let blank = false;
+  // The toggle a keyboard user opened a panel from. Everyone else returns to the show.
+  let returnTo = null;
+  // Until when leaving fullscreen is blamed on a link that opened another tab.
+  let awayUntil = 0;
 
+  const rest = () => dialog.focus({ preventScroll: true });
   const options = (select, entries) => select.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
   options(fields.split, Object.entries(SPLIT_MODES));
   options(fields.size, Object.entries(SLIDE_SIZES).map(([key, { label }]) => [key, label]));
@@ -138,7 +144,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     const { page, label } = deck.slides[index];
     if (frame.firstElementChild !== page) {
       // Focus inside the old slide would be lost with it.
-      if (frame.contains(document.activeElement)) dialog.focus({ preventScroll: true });
+      if (frame.contains(document.activeElement)) rest();
       frame.replaceChildren(page);
       if (animate && !reducedMotion()) page.animate({ opacity: [0.4, 1] }, { duration: 160, easing: 'ease-out' });
     }
@@ -168,6 +174,18 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     sync();
   }
 
+  function setBlank(on) {
+    if (on === blank) return;
+    blank = on;
+    dialog.toggleAttribute('data-blank', on);
+    if (on) {
+      setPanel(null, { restore: false });
+      if (playing) setPlaying(false);
+      rest();
+    }
+    status.textContent = on ? '已黑屏，再按一次 B 或翻页键恢复' : `已恢复，第 ${index + 1} 页`;
+  }
+
   /** Turning a page by hand takes over from autoplay. */
   function go(target) {
     if (!deck.slides.length) return;
@@ -179,8 +197,9 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     return Object.keys(panels).find((name) => !panels[name][0].hidden) || null;
   }
 
-  function setPanel(name, { restore = true } = {}) {
+  function setPanel(name, { restore = true, from = null } = {}) {
     const before = openPanel();
+    if (name) returnTo = from;
     for (const [key, [panel, toggle]] of Object.entries(panels)) {
       panel.hidden = key !== name;
       toggle.setAttribute('aria-expanded', String(key === name));
@@ -193,15 +212,16 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
         const panel = panels.overview[0];
         panel.scrollTop = Math.max(0, target.offsetTop - panel.clientHeight / 2);
       }
-    } else if (before && restore) {
-      const toggle = panels[before][1];
-      (toggle.getClientRects().length ? toggle : count).focus({ preventScroll: true });
+    } else if (before) {
+      const back = returnTo;
+      returnTo = null;
+      if (restore) (back?.getClientRects().length ? back : dialog).focus({ preventScroll: true });
     }
   }
 
-  const togglePanel = (name) => {
+  const togglePanel = (name, from = null) => {
     if (name === 'overview' && !deck.slides.length) return;
-    setPanel(openPanel() === name ? null : name);
+    setPanel(openPanel() === name ? null : name, { from });
   };
 
   function fillOverview() {
@@ -223,7 +243,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     const sheet = slideSheet(settings, view());
     dialog.setAttribute('aria-busy', 'true');
     try {
-      const result = await layOutSlides(source.article, sheet, { split: settings.split, dark, customCss: source.customCss });
+      const result = await layOutSlides(source.article, sheet, { split: settings.split, dark, customCss: source.customCss, headings: source.headings });
       if (mine !== job || !dialog.open) return;
       const old = deck.slides[index];
       const before = old && { section: keep === 'section' ? old.section : -1, part: old.part, index, total: deck.slides.length };
@@ -285,7 +305,9 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   function onFullscreenChange() {
     if (!fullscreenElement()) {
       // Browsers keep Escape for themselves in fullscreen. It still ends the show.
-      const escaped = ownsFullscreen && !leavingFullscreen;
+      const away = performance.now() < awayUntil || document.hidden;
+      awayUntil = 0;
+      const escaped = ownsFullscreen && !leavingFullscreen && !away;
       ownsFullscreen = false;
       leavingFullscreen = false;
       if (escaped && dialog.open) {
@@ -312,6 +334,9 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     playing = false;
     press = null;
     touched = false;
+    blank = false;
+    dialog.removeAttribute('data-blank');
+    awayUntil = 0;
     frame.removeAttribute('style');
     frame.replaceChildren();
     overviewList.replaceChildren();
@@ -323,7 +348,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     syncFields();
     sync();
     dialog.showModal();
-    dialog.focus({ preventScroll: true });
+    rest();
     onToggle(true);
     // Fullscreen needs the click that opened the show, so it is asked for at once.
     await Promise.race([enterFullscreen(), new Promise((resolve) => setTimeout(resolve, 600))]);
@@ -384,6 +409,12 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     fullscreen: toggleFullscreen,
     autoplay: () => { setPanel(null, { restore: false }); setPlaying(!playing); },
     overview: () => togglePanel('overview'),
+    blank: () => { if (deck.slides.length) setBlank(!blank); },
+    // The show is already running. The key must not reload the page.
+    start: () => {
+      if (openPanel()) setPanel(null, { restore: false });
+      rest();
+    },
     exit: () => (openPanel() ? setPanel(null) : close()),
   };
 
@@ -391,10 +422,24 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   window.addEventListener('keydown', (event) => {
     if (!dialog.open) return;
     event.stopPropagation();
+    if (isUndoKey(event)) event.preventDefault();
     if (event.isComposing) return;
     const target = event.target instanceof Element ? event.target : dialog;
     const action = keyAction(event);
     if (!action) return;
+    if (blank) {
+      event.preventDefault();
+      if (!event.repeat) {
+        setBlank(false);
+        if (action === 'fullscreen') toggleFullscreen();
+      }
+      return;
+    }
+    if (action === 'start') {
+      event.preventDefault();
+      actions.start();
+      return;
+    }
     if (action !== 'exit') {
       if (target.closest('.slide-panel')) {
         if (action === 'overview' && openPanel() === 'overview') {
@@ -427,21 +472,21 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   const onPress = (button, run) => button.addEventListener('click', (event) => {
     run();
     // After a click the keys turn pages again.
-    if (event.detail > 0 && dialog.open && !openPanel()) dialog.focus({ preventScroll: true });
+    if (event.detail > 0 && dialog.open && !openPanel()) rest();
   });
   onPress(prev, actions.prev);
   onPress(next, actions.next);
   onPress(autoplay, actions.autoplay);
   onPress(fullscreen, actions.fullscreen);
   onPress($('slide-exit'), close);
-  panels.overview[1].addEventListener('click', () => togglePanel('overview'));
-  count.addEventListener('click', () => togglePanel('overview'));
-  panels.settings[1].addEventListener('click', () => togglePanel('settings'));
+  for (const [button, name] of [[panels.overview[1], 'overview'], [count, 'overview'], [panels.settings[1], 'settings']]) {
+    button.addEventListener('click', (event) => togglePanel(name, event.detail > 0 ? null : button));
+  }
   overviewList.addEventListener('click', (event) => {
     const item = event.target.closest('[data-slide]');
     if (!item) return;
     setPanel(null, { restore: false });
-    dialog.focus({ preventScroll: true });
+    rest();
     go(Number(item.dataset.slide));
   });
 
@@ -479,6 +524,12 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   stage.addEventListener('pointercancel', () => { press = null; });
   stage.addEventListener('pointerup', (event) => {
     if (!press || press.id !== event.pointerId) return;
+    if (blank) {
+      press = null;
+      touched = true;
+      setBlank(false);
+      return;
+    }
     const dx = event.clientX - press.x;
     const dy = event.clientY - press.y;
     const held = event.timeStamp - press.time > 500;
@@ -488,7 +539,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     touched = true;
     if (openPanel()) {
       setPanel(null, { restore: false });
-      dialog.focus({ preventScroll: true });
+      rest();
     } else if (action) actions[action]();
     else if (!held && Math.hypot(dx, dy) < 16) turnAt(event.clientX);
   });
@@ -498,10 +549,15 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
       touched = false;
       return;
     }
+    if (blank) {
+      event.preventDefault();
+      setBlank(false);
+      return;
+    }
     if (openPanel()) {
       event.preventDefault();
       setPanel(null, { restore: false });
-      dialog.focus({ preventScroll: true });
+      rest();
       return;
     }
     const control = controlAt(event);
@@ -510,15 +566,25 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
       if (control.localName === 'summary') event.preventDefault();
       if (href.startsWith('#')) {
         event.preventDefault();
-        let id = href.slice(1);
-        try { id = decodeURIComponent(id); } catch { /* Keep the raw id. */ }
-        const found = deck.slides.findIndex(({ page }) => id && page.querySelector(`#${CSS.escape(id)}`));
+        const found = slideOfAnchor(deck.slides, href);
         if (found >= 0) go(found);
-      }
+      } else if (href) leaveForLink();
+      // After a click Space turns the page again. Media keeps its own keys.
+      if (event.detail > 0 && control.matches('a[href], button, summary, label')) rest();
       return;
     }
     if (String(getSelection() || '').trim()) return;
     turnAt(event.clientX);
+  });
+
+  /** Some browsers leave fullscreen when a link opens a tab. The show stays. */
+  function leaveForLink() {
+    awayUntil = performance.now() + 3000;
+    if (playing) setPlaying(false);
+  }
+  stage.addEventListener('auxclick', (event) => {
+    const href = controlAt(event)?.getAttribute('href') || '';
+    if (href && !href.startsWith('#')) leaveForLink();
   });
 
   new ResizeObserver(() => {

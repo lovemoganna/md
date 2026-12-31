@@ -3537,11 +3537,22 @@ async function loadSlideSource() {
   if (!(await finishArticle())) return null;
   const article = dom.previewContent.querySelector('#wechat-article-root');
   if (!article) return null;
-  const copy = article.cloneNode(true);
+  let copy = article.cloneNode(true);
+  if (article.querySelector('[data-link-note], .article-anchor, a[href^="#"]')) {
+    // Links that are footnotes or plain text in the article can be clicked on slides.
+    const live = sanitizeArticle(renderWeChatHtml(state.markdown, state.style, { liveLinks: true }), dom.previewContent, { anchors: true }).article;
+    // Images do not load in the document the sanitizer builds in.
+    const root = document.importNode(live, true).querySelector('#wechat-article-root');
+    if (root) {
+      holdLocalImages(root);
+      applyArticleScale(state.style.articleScale, root);
+      copy = root;
+    }
+  }
   await resolveLocalImages(copy);
   await waitForImages(copy);
   await settleFonts();
-  return { article: copy, dark: Boolean(state.simDark), customCss: Boolean(applyPageCss()) };
+  return { article: copy, dark: Boolean(state.simDark), customCss: Boolean(applyPageCss()), headings: state.lastToc };
 }
 
 function bindSlideshow() {

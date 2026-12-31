@@ -778,7 +778,7 @@ function keepLoadedImages(column) {
   };
 }
 
-function prepare(article, rawConfig, { dark = false, customCss = false, slides = false } = {}) {
+function prepare(article, rawConfig, { dark = false, customCss = false, slides = false, fill = 0 } = {}) {
   const config = normalizePageConfig(rawConfig);
   // Slides on a phone are laid out on smaller sheets than exported pages.
   if (slides) {
@@ -794,12 +794,13 @@ function prepare(article, rawConfig, { dark = false, customCss = false, slides =
   const host = doc.createElement('div');
   host.className = 'article-page-measure';
   host.setAttribute('aria-hidden', 'true');
+  if (slides) host.setAttribute('data-slide-measure', '');
   host.style.cssText = `position:fixed;left:-12000px;top:0;width:${config.width}px;pointer-events:none;`;
   const { page, body: column } = pageShell(source, config, dark, 1, 1);
   column.append(...source.childNodes);
   host.append(page);
   doc.body.append(host);
-  return { config, dark, source, host, column, slides };
+  return { config, dark, source, host, column, slides, fill };
 }
 
 /**
@@ -810,6 +811,8 @@ function prepare(article, rawConfig, { dark = false, customCss = false, slides =
  * `slides` suits the short sheets of a slideshow: outer margins are dropped,
  * a picture shrinks to stay below its heading, and long blocks fill the room
  * left on a sheet. Exported pages never use it.
+ * With `slides`, `fill` ends each sheet after that many pixels to spread the
+ * content. Blocks are still sized for the whole sheet.
  */
 export function paginateArticle(article, rawConfig, options) {
   return layOut(prepare(article, rawConfig, options));
@@ -827,22 +830,62 @@ export async function paginateLoadedArticle(article, rawConfig, options) {
   return layOut(stage);
 }
 
-/** Fit a picture into `room` below the content above it. False when it would get too small. */
-function fitBelow(node, room, limit) {
-  const images = node.matches('img') ? [node] : [...node.querySelectorAll('img')];
-  if (images.length !== 1 || !(node.matches('img, figure'))) return false;
+const imagesIn = (node) => (node.matches('img') ? [node] : [...node.querySelectorAll('img')]);
+const isPicture = (node) => node.matches('img, figure') && imagesIn(node).length === 1;
+
+/** Shrink the only picture of `node` until the block is `room` tall. False, and unchanged, when it would be under `least`. */
+function fitPicture(node, room, least) {
+  const images = imagesIn(node);
+  if (images.length !== 1) return false;
   const image = images[0];
   const style = getComputedStyle(node);
   const height = () => node.getBoundingClientRect().height + px(style.marginTop);
   const own = image.getBoundingClientRect().height;
   const target = Math.floor(room - (height() - own) - 2);
-  if (target < limit * 0.4) return false;
+  if (target < least) return false;
+  const original = image.getAttribute('style');
   force(image, 'max-height', `${target}px`);
   force(image, 'height', 'auto');
   force(image, 'width', 'auto');
   force(image, 'max-width', '100%');
   force(image, 'object-fit', 'contain');
-  return height() <= room;
+  if (height() <= room) return true;
+  if (original === null) image.removeAttribute('style');
+  else image.setAttribute('style', original);
+  return false;
+}
+
+/** Fit a block that cannot be cut into `room` on a slide, centred. `bottom` is where the slide ends. */
+function fitOnSlide(node, room, bottom) {
+  if (fitPicture(node, room, room * 0.3)) return node;
+  force(node, 'margin-top', '0');
+  force(node, 'margin-bottom', '0');
+  // Measured without margins, because the frame that replaces the block has none.
+  const box = node.getBoundingClientRect();
+  const total = box.height;
+  const ratio = Math.max(0.05, Math.floor(((bottom - box.top - 2) / total) * 1000) / 1000);
+  const frame = scaleBlock(node, ratio, Math.ceil(box.width), total);
+  frame.style.width = `${Math.ceil(Math.ceil(box.width) * ratio)}px`;
+  frame.style.margin = '0 auto';
+  return frame;
+}
+
+/**
+ * Height of the few lines that follow a picture up to the end of its section
+ * or the next heading or picture. 0 when there are none or more than `most`.
+ */
+function noteAfter(node, queue, most) {
+  const run = [];
+  for (const next of queue) {
+    if (isBreak(next) || isHeading(next) || isPicture(next)) break;
+    if (run.length === 4 || imagesIn(next).length) return 0;
+    run.push(next);
+  }
+  if (!run.length) return 0;
+  node.after(...run);
+  const height = run.at(-1).getBoundingClientRect().bottom - node.getBoundingClientRect().bottom;
+  run.forEach((item) => item.remove());
+  return height > 0 && height <= most ? height : 0;
 }
 
 /** A short line that introduces the code, table, list or picture after it. */
@@ -854,8 +897,10 @@ function introduces(node, next) {
   return text.length <= 40 && next.matches('.wechat-code-card, pre, .article-table, table, figure, .article-math');
 }
 
-function layOut({ config, dark, source, host, column, slides }) {
+function layOut({ config, dark, source, host, column, slides, fill }) {
   const limit = pageContentHeight(config);
+  // Where a sheet ends. Blocks are sized for `limit`, so an early end shrinks nothing.
+  const end = slides && fill ? Math.min(limit, fill) : limit;
   layoutLimit = limit;
   const pages = [];
   const images = keepLoadedImages(column);
@@ -880,7 +925,7 @@ function layOut({ config, dark, source, host, column, slides }) {
       const last = slides && column.lastElementChild;
       return column.getBoundingClientRect().height - (last ? Math.max(0, px(getComputedStyle(last).marginBottom)) : 0);
     };
-    const fits = () => used() <= limit + 0.5;
+    const fits = (within = end) => used() <= within + 0.5;
     const commit = () => {
       if (!current.length) return;
       pages.push(current);
@@ -888,15 +933,15 @@ function layOut({ config, dark, source, host, column, slides }) {
       column.replaceChildren();
     };
     // `node` is the last child of the column. The head is checked in place.
-    const splitInPlace = (node, minimum) => {
+    const splitInPlace = (node, minimum, within = end) => {
       const style = getComputedStyle(node);
-      let bottom = column.getBoundingClientRect().top + limit - (slides ? 0 : px(style.marginBottom));
+      let bottom = column.getBoundingClientRect().top + within - (slides ? 0 : px(style.marginBottom));
       for (let attempt = 0; attempt < 6; attempt++) {
         const parts = splitNode(node, bottom, minimum);
         if (!parts) return null;
         node.replaceWith(parts.head);
         const giveBack = images.lend(parts.head);
-        const over = used() - limit;
+        const over = used() - within;
         giveBack();
         parts.head.replaceWith(node);
         if (over <= 0.5) {
@@ -907,6 +952,22 @@ function layOut({ config, dark, source, host, column, slides }) {
       }
       return null;
     };
+    const floor = () => column.getBoundingClientRect().top + limit;
+    const roomBelow = (node) => floor() - node.getBoundingClientRect().top + px(getComputedStyle(node).marginTop);
+
+    /** A picture gives up a little height so that the lines explaining it stay beside it. */
+    const makeRoomForNote = (node) => {
+      if (!isPicture(node)) return;
+      const room = roomBelow(node);
+      const note = noteAfter(node, queue, limit * 0.35);
+      if (!note) return;
+      const style = getComputedStyle(node);
+      const height = node.getBoundingClientRect().height + px(style.marginTop);
+      if (height + note <= room) return;
+      const own = imagesIn(node)[0].getBoundingClientRect().height;
+      const alone = own - Math.max(0, height - room);
+      fitPicture(node, room - note, Math.max(limit * 0.35, alone * 0.65));
+    };
 
     while (queue.length) {
       const node = queue.shift();
@@ -916,6 +977,8 @@ function layOut({ config, dark, source, host, column, slides }) {
       }
       column.append(node);
       if (slides && !current.length && node.style && !node.hasAttribute('data-page-scaled')) force(node, 'margin-top', '0');
+      const opening = slides && current.every((item) => isHeading(item) || introduces(item, node));
+      if (opening) makeRoomForNote(node);
       if (fits()) {
         current.push(node);
         continue;
@@ -929,17 +992,22 @@ function layOut({ config, dark, source, host, column, slides }) {
         const box = node.getBoundingClientRect();
         const style = getComputedStyle(node);
         const whole = box.height + px(style.marginTop) + px(style.marginBottom);
-        const room = column.getBoundingClientRect().top + limit - box.top;
+        const room = column.getBoundingClientRect().top + end - box.top;
         const onlyLeads = keep === 0;
         const tall = whole > limit;
         // Fill the rest of the page when the block would be cut anyway or
         // would leave its heading behind.
-        if (slides && (onlyLeads || room >= limit * 0.6) && fitBelow(node, room, limit) && fits()) {
-          current.push(node);
-          continue;
+        if (slides && isPicture(node) && (onlyLeads || room >= limit * 0.6)) {
+          if (fitPicture(node, roomBelow(node), limit * 0.4) && fits(limit)) {
+            if (!opening) makeRoomForNote(node);
+            current.push(node);
+            continue;
+          }
         }
         const fills = slides && !leads.some((lead) => !isHeading(lead)) && node.matches('ul, ol, blockquote, .wechat-code-card, .article-table, .article-callout, .article-notes, .article-footnotes')
-          && whole > limit * 0.4 && room >= limit * 0.3;
+          && whole > limit * 0.4 && room >= limit * 0.3
+          // Short code and tables that fit on a sheet of their own stay whole.
+          && !(node.matches('.wechat-code-card, .article-table') && whole <= limit * 0.7);
         const wanted = fills || (slides && leads.length && !isHeading(leads.at(-1)) && room >= limit * 0.3) || onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
         const parts = wanted ? splitInPlace(node, onlyLeads ? 1 : 3) : null;
         if (parts) {
@@ -947,6 +1015,17 @@ function layOut({ config, dark, source, host, column, slides }) {
           commit();
           queue.unshift(parts.tail);
           continue;
+        }
+        if (slides && onlyLeads) {
+          // A heading is not left alone on a slide.
+          if (fits(limit)) {
+            current.push(node);
+            continue;
+          }
+          if (roomBelow(node) >= limit * 0.4) {
+            current.push(fitOnSlide(node, roomBelow(node), floor()));
+            continue;
+          }
         }
         current = current.slice(0, onlyLeads ? current.length : keep);
         commit();
@@ -961,7 +1040,8 @@ function layOut({ config, dark, source, host, column, slides }) {
         queue.unshift(parts.tail);
         continue;
       }
-      current.push(fitHeight(node, limit));
+      if (slides) current.push(fits(limit) ? node : fitOnSlide(node, roomBelow(node), floor()));
+      else current.push(fitHeight(node, limit));
       commit();
     }
     commit();

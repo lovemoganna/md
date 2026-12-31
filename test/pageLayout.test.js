@@ -168,7 +168,7 @@ async function inBrowser(browser, path, limit = 150000) {
 const suites = [
   { title: 'pages keep their content and layout', path: '/checks', least: 20 },
   { title: 'repeated exports of a photo article stay complete', path: '/', least: 9 },
-  { title: 'slides fit and play', path: '/?slides', least: 15 },
+  { title: 'slides fit and play', path: '/?slides', least: 22 },
 ];
 
 for (const browser of browsers) {

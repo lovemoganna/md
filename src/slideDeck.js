@@ -126,12 +126,56 @@ const KEYS = {
   ArrowRight: 'next', ArrowDown: 'next', PageDown: 'next', Enter: 'next', n: 'next', j: 'next', l: 'next',
   ArrowLeft: 'prev', ArrowUp: 'prev', PageUp: 'prev', Backspace: 'prev', p: 'prev', k: 'prev', h: 'prev',
   Home: 'first', End: 'last', Escape: 'exit', f: 'fullscreen', a: 'autoplay', o: 'overview', g: 'overview',
+  // Presentation clickers send these to start a show and to blank the screen.
+  F5: 'start', b: 'blank', '.': 'blank', '。': 'blank',
 };
 
-export function keyAction({ key, shiftKey = false, ctrlKey = false, metaKey = false, altKey = false }) {
-  if (ctrlKey || metaKey || altKey || !key) return null;
-  if (key === ' ' || key === 'Spacebar') return shiftKey ? 'prev' : 'next';
-  return KEYS[key.length === 1 ? key.toLowerCase() : key] || null;
+/** The key meant, also while an input method or another keyboard layout hides it. */
+function keyOf(key, code = '') {
+  if (key === 'Process' || key === 'Unidentified' || !key) {
+    const letter = /^Key([A-Z])$/.exec(code);
+    if (letter) return letter[1].toLowerCase();
+    return code === 'Period' ? '.' : code === 'Space' ? ' ' : code;
+  }
+  if (key.length === 1 && key > '\x7f' && /^Key[A-Z]$/.test(code)) return code[3].toLowerCase();
+  return key;
+}
+
+export function keyAction({ key, code, shiftKey = false, ctrlKey = false, metaKey = false, altKey = false }) {
+  if (ctrlKey || metaKey || altKey) return null;
+  const name = keyOf(key, code);
+  if (!name) return null;
+  if (name === ' ' || name === 'Spacebar') return shiftKey ? 'prev' : 'next';
+  const action = KEYS[name.length === 1 ? name.toLowerCase() : name];
+  return typeof action === 'string' ? action : null;
+}
+
+/** Undo and redo would reach the editor behind the show in some browsers. */
+export function isUndoKey({ key = '', code = '', ctrlKey = false, metaKey = false }) {
+  return (ctrlKey || metaKey) && (/^[zy]$/i.test(key) || /^Key[ZY]$/.test(code));
+}
+
+const anchorKey = (text) => String(text).toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+
+/**
+ * Which heading a #fragment points to. `headings` holds the text of each.
+ * Matches the way common Markdown tools name anchors, then the link's own label.
+ */
+export function findHeading(fragment, headings, label = '') {
+  const keys = headings.map(anchorKey);
+  const wanted = anchorKey(fragment);
+  if (wanted) {
+    const exact = keys.indexOf(wanted);
+    if (exact >= 0) return exact;
+    const numbered = /^(.*?)[-_ ](\d+)$/.exec(fragment);
+    if (numbered) {
+      const same = keys.flatMap((key, i) => (key === anchorKey(numbered[1]) ? [i] : []));
+      const at = same[Number(numbered[2])];
+      if (at !== undefined) return at;
+    }
+  }
+  const named = anchorKey(label);
+  return named ? keys.indexOf(named) : -1;
 }
 
 /** A swipe to the left shows the next slide. */

@@ -789,7 +789,11 @@ export function renderLinkReferences(references, { accent = '#374151', fontCss =
   return `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: ${px + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">参考链接</p>${hint ? `<p style="margin: 2px 0 0; font-size: ${Math.max(12, px - 1)}px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">长按网址复制，再到浏览器打开。</p>` : ''}${items}</section>`;
 }
 
-export function renderWeChatHtml(markdownText, styleState) {
+/**
+ * `liveLinks` is for the slideshow, where every link can be clicked: external
+ * links stay links and #anchors keep their target. Copying and export never set it.
+ */
+export function renderWeChatHtml(markdownText, styleState, { liveLinks = false } = {}) {
   let needsCodeHighlighter = false;
   let needsMathRenderer = false;
   // Resolve independent per-component font stacks
@@ -1288,11 +1292,11 @@ export function renderWeChatHtml(markdownText, styleState) {
       };
 
       // WeChat Official Account does not support internal #anchor links and strips or renders them as dead blue links
-      if (isInternalAnchor) {
+      if (isInternalAnchor && !liveLinks) {
         return `<span class="article-anchor" style="color: ${inlineTone ? 'inherit' : '#374151'}; font-weight: 500;">${inner}</span>`;
       }
 
-      if (styleState.footnoteLinks && isExternal) {
+      if (styleState.footnoteLinks && isExternal && !liveLinks) {
         // An address written out in the text can already be copied there.
         const label = tokensToText(token.tokens).trim();
         if ([href, target, href.replace(/^https?:\/\//i, '')].includes(label)) {

@@ -5,6 +5,7 @@
 /* Reference: raw values without a meaning. */
 :root {
   --ref-green-950: #132e28;
+  --ref-black: #000000;
   --ref-green-900: #183a32;
   --ref-green-800: #223f36;
   --ref-green-700: #2f5145;
@@ -42,6 +43,7 @@
   --bg-inverse: var(--ref-green-950);
   --bg-inverse-raised: var(--ref-green-800);
   --bg-inverse-hover: var(--ref-green-700);
+  --bg-inverse-blank: var(--ref-black);
   --bg-primary: var(--ref-green-900);
   --bg-primary-hover: var(--ref-green-600);
   --bg-highlight: var(--ref-lime-200);

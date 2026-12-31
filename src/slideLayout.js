@@ -4,7 +4,7 @@
  */
 
 import { pageContentHeight, pageOverflow, paginateLoadedArticle, settleImages, squeezePage } from './articlePages.js';
-import { describeRule, splitRule, splitSections } from './slideDeck.js';
+import { describeRule, findHeading, splitRule, splitSections } from './slideDeck.js';
 
 const MEDIA = 'img, svg, canvas, video, audio, iframe';
 const force = (node, property, value) => node.style.setProperty(property, value, 'important');
@@ -40,11 +40,64 @@ export function slideSource(article) {
   source.querySelectorAll('[data-wechat-strip]').forEach((node) => node.remove());
   source.querySelectorAll('details').forEach((block) => block.setAttribute('open', ''));
   source.querySelectorAll('a[href]').forEach((link) => {
-    if ((link.getAttribute('href') || '').startsWith('#')) return;
+    const href = link.getAttribute('href').trim();
+    if (href.startsWith('#')) return;
+    // A path relative to the draft leads nowhere from here.
+    if (!/^(?:[a-z][a-z\d+.-]*:|\/\/)/i.test(href)) {
+      link.removeAttribute('href');
+      return;
+    }
     link.setAttribute('target', '_blank');
     link.setAttribute('rel', 'noopener noreferrer');
   });
   return source;
+}
+
+const fragmentOf = (href) => {
+  try { return decodeURIComponent(href.slice(1)); } catch { return href.slice(1); }
+};
+
+/**
+ * Point every #link at a marker on the block it leads to. Links that lead
+ * nowhere stop being links, so that a click on them turns the page.
+ */
+function resolveAnchors(source, headings) {
+  const links = [...source.querySelectorAll('a[href^="#"]')];
+  if (!links.length) return;
+  const byId = new Map();
+  for (const node of source.querySelectorAll('[id], [data-slide-target], a[name]')) {
+    const id = node.getAttribute('id') || node.getAttribute('data-slide-target') || node.getAttribute('name');
+    if (id && !byId.has(id)) byId.set(id, node);
+  }
+  const titles = headings?.length
+    ? headings.map(({ id, text }) => ({ node: byId.get(id), text })).filter(({ node }) => node)
+    : [...source.querySelectorAll('h1, h2, h3, h4, h5, h6')].map((node) => ({ node, text: textOf(node) }));
+  const blocks = [...source.children];
+  const shows = (block) => !block.matches('[data-page-break], hr, .article-divider') && hasContent(block);
+  let count = 0;
+  for (const link of links) {
+    const fragment = fragmentOf(link.getAttribute('href').trim());
+    let target = fragment ? byId.get(fragment) : null;
+    if (!target && fragment) target = titles[findHeading(fragment, titles.map(({ text }) => text), link.textContent)]?.node;
+    if (target) {
+      let top = target;
+      while (top.parentElement !== source) top = top.parentElement;
+      // An empty anchor marks the block after it.
+      if (!shows(top)) target = blocks.slice(blocks.indexOf(top) + 1).find(shows) || blocks.slice(0, blocks.indexOf(top)).reverse().find(shows);
+    }
+    if (!target) {
+      link.removeAttribute('href');
+      continue;
+    }
+    if (!target.hasAttribute('data-slide-anchor')) target.setAttribute('data-slide-anchor', String(++count));
+    link.setAttribute('href', `#slide-anchor-${target.getAttribute('data-slide-anchor')}`);
+  }
+}
+
+/** Index of the slide a resolved #link leads to, or -1. */
+export function slideOfAnchor(slides, href) {
+  const mark = /^#slide-anchor-(\d+)$/.exec(href)?.[1];
+  return mark ? slides.findIndex(({ page }) => page.querySelector(`[data-slide-anchor="${mark}"]`)) : -1;
 }
 
 export function hasSlides(article) {
@@ -70,6 +123,20 @@ function fitWideBlocks(column) {
   for (const node of [...column.children]) {
     // The paginator fits these itself.
     if (node.matches('[data-page-break], pre, table, img, video, canvas, .wechat-code-card, .article-table, .article-math')) continue;
+    // Long formulas inside text give way on their own; the text around them keeps its size.
+    for (const formula of node.querySelectorAll('.article-inline-math svg')) {
+      if (formula.closest('td, th')) continue;
+      const host = formula.closest('p, li, blockquote, div, section') || node;
+      const edge = getComputedStyle(host);
+      const space = Math.floor(host.clientWidth - px(edge.paddingLeft) - px(edge.paddingRight) - 6);
+      if (space <= 0 || formula.getBoundingClientRect().width <= space) continue;
+      force(formula, 'width', `${space}px`);
+      force(formula, 'max-width', 'none');
+      force(formula, 'height', 'auto');
+      force(formula, 'vertical-align', 'middle');
+      // Glyph edges reach past the box and would count as overflow of the paragraph.
+      force(formula, 'overflow', 'hidden');
+    }
     const box = node.getBoundingClientRect();
     const style = getComputedStyle(node);
     const clipped = /hidden|clip|auto|scroll/.test(style.overflowX);
@@ -92,6 +159,7 @@ function mount(doc, width) {
   const host = doc.createElement('div');
   host.className = 'article-page-measure';
   host.setAttribute('aria-hidden', 'true');
+  host.setAttribute('data-slide-measure', '');
   host.style.cssText = `position:fixed;left:-12000px;top:0;width:${width}px;pointer-events:none;`;
   doc.body.append(host);
   return host;
@@ -140,8 +208,9 @@ function shrinkInto(page, from, to) {
  * Lay `article` out as slides. `sheet` comes from `slideSheet`.
  * Resolves to { slides: [{ page, section, part, label }], rule, config }.
  */
-export async function layOutSlides(article, sheet, { split = 'auto', dark = false, customCss = false } = {}) {
+export async function layOutSlides(article, sheet, { split = 'auto', dark = false, customCss = false, headings = null } = {}) {
   const source = slideSource(article);
+  resolveAnchors(source, headings);
   const doc = source.ownerDocument;
   const blocks = blocksOf(source);
   const sections = splitSections(blocks, split);
@@ -198,12 +267,12 @@ export async function layOutSlides(article, sheet, { split = 'auto', dark = fals
     });
     // Long articles stop polishing after a while, so that the show starts promptly.
     const deadline = performance.now() + 600;
-    const relay = async (section, shape) => {
+    const relay = async (section, shape, fill = 0) => {
       const part = source.cloneNode(false);
       for (const node of source.children) {
         if (node.getAttribute('data-slide-section') === String(section)) part.append(node.cloneNode(true));
       }
-      const again = await paginateLoadedArticle(part, { ...config, ...shape }, options);
+      const again = await paginateLoadedArticle(part, { ...config, ...shape }, { ...options, fill });
       host.append(...again.pages);
       await Promise.all(again.pages.map((page) => settleImages(page)));
       return again;
@@ -220,13 +289,15 @@ export async function layOutSlides(article, sheet, { split = 'auto', dark = fals
         else again.pages.forEach((page) => page.remove());
       }
       // Spread the content when the last slide of a section holds only a line or two.
+      // The sheet keeps its size here, so that no picture or formula gets smaller.
       if (polish && chosen.length > 1 && group.at(-1).height < limit * 0.3) {
-        for (const share of [1.08, 1.2]) {
-          const height = Math.ceil((total / group.length) * share) + config.margin * 2;
-          if (height >= config.height || height < 240) break;
-          const again = await relay(section, { height });
-          if (again.pages.length === group.length && !again.pages.some((page) => page.querySelector('[data-page-scaled]'))) {
-            for (const page of again.pages) page.style.setProperty('height', `${config.height}px`, customCss ? 'important' : '');
+        const even = total / group.length;
+        const tries = [...new Set([even * 1.08, even * 1.2, (even + limit) / 2, limit * 0.9].map(Math.ceil))].sort((a, b) => a - b);
+        for (const fill of tries) {
+          if (fill >= limit - 8) break;
+          const again = await relay(section, {}, fill);
+          const last = again.pages.at(-1).firstElementChild.getBoundingClientRect().height;
+          if (again.pages.length === group.length && last > group.at(-1).height + 8) {
             chosen = again.pages;
             break;
           }
@@ -254,7 +325,9 @@ export async function layOutSlides(article, sheet, { split = 'auto', dark = fals
 
       if (pageOverflow(page, result.config) > 1) squeezePage(page, result.config);
       const kids = [...body.children];
-      const cover = kids.length > 0 && kids.every((kid) => headingLevel(kid) || kid.matches('.article-brand-header'));
+      const next = result.pages[index + 1];
+      const alone = !part && !(next && sectionOf(next) === section);
+      const cover = alone && kids.length > 0 && kids.every((kid) => headingLevel(kid) || kid.matches('.article-brand-header'));
       if (cover) {
         const free = limit - body.getBoundingClientRect().height;
         if (free > 0) force(body, 'margin-top', `${Math.floor(free / 2)}px`);

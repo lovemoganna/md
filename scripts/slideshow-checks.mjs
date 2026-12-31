@@ -1,7 +1,7 @@
 // Runs inside the editor for test/pageLayout.test.js and plays slides the way a person does.
-import { layOutSlides } from '/src/slideLayout.js';
+import { layOutSlides, slideOfAnchor } from '/src/slideLayout.js';
 import { slideSheet } from '/src/slideDeck.js';
-import { pageOverflow, settleImages } from '/src/articlePages.js';
+import { pageContentHeight, pageOverflow, paginateLoadedArticle, settleImages } from '/src/articlePages.js';
 import { renderWeChatHtml, loadMathRenderer, loadCodeHighlighter } from '/src/wechatRenderer.js';
 import { DEFAULT_STYLE_STATE } from '/src/themes.js';
 
@@ -113,6 +113,97 @@ const checks = {
     if (deck.slides.length !== 2) problems.push(`${deck.slides.length} slides: a picture left its heading`);
     return problems;
   },
+  async pictureThenText() {
+    const problems = [];
+    const tallest = async ({ slides }) => {
+      const host = document.createElement('div');
+      host.style.cssText = 'position:fixed;left:-12000px;top:0;';
+      host.append(...slides.map(({ page }) => page));
+      document.body.append(host);
+      await settleImages(host);
+      const sizes = [...host.querySelectorAll('img')].map((image) => {
+        const frame = image.closest('[data-slide-shrunk]');
+        return image.getBoundingClientRect().height / (frame ? new DOMMatrix(frame.firstElementChild.style.transform).a : 1);
+      });
+      host.remove();
+      return sizes;
+    };
+    const line = '进入后台后，左侧菜单可以看到全部功能入口。';
+    for (const [width, height] of [[1440, 900], [900, 1600]]) {
+      const shot = `![后台](${picture(width, height)})`;
+      for (const top of ['## 后台首页\n\n', '']) {
+        const [alone] = await tallest(await layOutSlides(article(`${top}${shot}`), sheet));
+        const deck = await layOutSlides(article(`${top}${shot}\n\n${line}`), sheet);
+        const [size] = await tallest(deck);
+        if (deck.slides.length !== 1) problems.push(`${width}x${height}: the note left its picture`);
+        if (size < alone * 0.7) problems.push(`${width}x${height}: picture shrank from ${alone} to ${size}`);
+        problems.push(...await check(deck, 'N', 0));
+      }
+      // Too much text to keep beside the picture: it keeps its full size.
+      const [alone] = await tallest(await layOutSlides(article(`## 后台首页\n\n${shot}`), sheet));
+      const many = rep(5, (i) => `${mark('N', i)} ${line}`).join('\n\n');
+      const deck = await layOutSlides(article(`## 后台首页\n\n${shot}\n\n${many}`), sheet);
+      const [size] = await tallest(deck);
+      if (Math.abs(size - alone) > 2) problems.push(`${width}x${height}: spreading changed the picture from ${alone} to ${size}`);
+      problems.push(...await check(deck, 'N', 5));
+
+      const config = { preset: 'custom', ...sheet, pageNumbers: false };
+      const root = article(`## 后台首页\n\n${shot}\n\n${many}`);
+      const measure = async (fill) => {
+        const { pages } = await paginateLoadedArticle(root, config, { slides: true, fill });
+        return (await tallest({ slides: pages.map((page) => ({ page })) }))[0];
+      };
+      const [full, kept] = [await measure(0), await measure(pageContentHeight(config) / 2)];
+      if (Math.abs(kept - full) > 2) problems.push(`${width}x${height}: an early end changed the picture from ${full} to ${kept}`);
+    }
+    return problems;
+  },
+  async tallUnderHeading() {
+    const problems = [];
+    const rows = (n) => `$$\n\\begin{aligned}\n${rep(n, (i) => `f_{${i}}(x) &= \\frac{a_${i}}{b_${i}} + c`).join(' \\\\\n')}\n\\end{aligned}\n$$`;
+    const block = (height) => `<div style="display:flex;height:${height}px"><div>左</div><div>右</div></div>`;
+    const room = pageContentHeight({ ...sheet, pageNumbers: false });
+    for (const body of [rows(8), rows(14), block(room - 10), block(room * 2), `| a | b |\n| --- | --- |\n| ![t](${picture(900, 1200)}) | ![u](${picture(900, 1200)}) |`]) {
+      const deck = await layOutSlides(article(`## 推导\n\n${body}`), sheet);
+      if (deck.slides.length !== 1) problems.push(`${deck.slides.length} slides for ${body.slice(0, 40)}`);
+      problems.push(...await check(deck, 'H', 0));
+      const frame = deck.slides[0].page.querySelector('[data-page-scaled]');
+      if (frame?.querySelector('h2')) problems.push('the whole slide was squeezed');
+      if (frame && frame.style.marginLeft !== 'auto') problems.push('a scaled block is not centred');
+    }
+    return problems;
+  },
+  async longInlineFormula() {
+    const problems = [];
+    const formula = rep(10, (i) => `\\beta_{${i}}y_${i}`).join('+');
+    const md = `## 公式\n\n这是一个很长的行内公式 $${formula}$ 放在句子中间。`;
+    // The second round is what the reduced-motion rule does to every element.
+    for (const easing of ['', '* { transition-duration: .01ms !important; }']) {
+      const style = Object.assign(document.createElement('style'), { textContent: easing });
+      document.head.append(style);
+      try {
+        const deck = await layOutSlides(article(md), slideSheet({}, { width: 375, height: 600 }));
+        problems.push(...await check(deck, 'I', 0));
+        if (deck.slides.some(({ page }) => page.querySelector('[data-page-scaled]'))) problems.push(`the whole paragraph was scaled ${easing}`);
+      } finally {
+        style.remove();
+      }
+    }
+    return problems;
+  },
+  async anchors() {
+    const md = '## 目录\n\n[去第二节](#second-part) [某处](#goal) [空锚](#empty) [没有](#nowhere) [相对](./a.md) [外链](https://example.com)\n\n## Second Part\n\n正文\n\n## 三\n\n<p id="goal">目标</p>\n\n## 四\n\n<a id="empty"></a>\n\n结束';
+    const { html, toc } = renderWeChatHtml(md, DEFAULT_STYLE_STATE, { liveLinks: true });
+    const holder = document.createElement('div');
+    holder.innerHTML = html;
+    const { slides } = await layOutSlides(holder.firstElementChild, sheet, { headings: toc });
+    const got = [...slides[0].page.querySelectorAll('a')].map((link) => {
+      const href = link.getAttribute('href');
+      if (!href) return '-';
+      return href.startsWith('#') ? slideOfAnchor(slides, href) : link.target;
+    }).join(' ');
+    return got === '1 2 3 - - _blank' ? [] : [`links lead to ${got}`];
+  },
   async slightOverflow() {
     const deck = await layOutSlides(article(`## 略长\n\n${rep(11, (i) => `- ${mark('S', i)} 条目`).join('\n')}`), sheet);
     return check(deck, 'S', 11);
@@ -212,6 +303,86 @@ const checks = {
     if (document.activeElement !== $('btn-slideshow')) problems.push('focus did not return');
     if ($('md-editor-input').value !== DECK) problems.push('the draft changed');
     if ($('wechat-article-root').querySelector('[data-slide-section]')) problems.push('slide marks leaked into the article');
+    return problems;
+  },
+  async focusAfterPanels() {
+    const problems = [];
+    const click = (node) => node.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+    const rested = (what) => { if (document.activeElement !== $('slideshow')) problems.push(`${what}: focus on ${document.activeElement.id || document.activeElement.localName}`); };
+    await start(`${DECK.replace('引言', `引言 ![图](${picture(200, 100)}) [外链](https://example.com/x) [去丙](#丙)`)}`);
+    if (!$('slide-frame').querySelector('img')?.naturalWidth) problems.push('a picture beside a link is missing');
+    click($('slide-settings-toggle'));
+    press('Escape'); rested('Escape from settings');
+    click($('slide-overview-toggle'));
+    click($('slide-overview-toggle')); rested('closing the overview');
+    press('o'); press('o'); rested('O twice');
+    $('slide-settings-toggle').focus();
+    $('slide-settings-toggle').click();
+    press('Escape');
+    if (document.activeElement !== $('slide-settings-toggle')) problems.push('keyboard users lost their place');
+    $('slideshow').focus();
+
+    const [outside, inside] = $('slide-frame').querySelectorAll('a[href]');
+    if (outside?.getAttribute('href') !== 'https://example.com/x') problems.push('the external link is not clickable');
+    if (!$('wechat-article-root').querySelector('.article-footnotes')) problems.push('the article lost its link footnotes');
+    if (outside && inside) {
+      outside.addEventListener('click', (event) => event.preventDefault());
+      outside.focus();
+      click(outside); rested('clicking a link');
+      inside.focus();
+      click(inside);
+      if (counter() !== '4 / 4') problems.push(`the anchor led to ${counter()}`);
+      rested('following an anchor');
+    } else problems.push('links are missing');
+    return problems;
+  },
+  async clicker() {
+    const problems = [];
+    const hidden = () => getComputedStyle($('slide-frame')).visibility === 'hidden';
+    press('Home');
+    if (press('F5') || press('F5', { shiftKey: true })) problems.push('F5 would reload the page');
+    press('b');
+    if (!hidden()) problems.push('B did not blank the screen');
+    press('PageDown');
+    if (hidden() || counter() !== '1 / 4') problems.push('turning a page did not just bring the slide back');
+    press('.');
+    if (!hidden()) problems.push('the full stop did not blank the screen');
+    press('Escape');
+    if (hidden() || !$('slideshow').open) problems.push('Escape did not just end the blank screen');
+    press('Process', { code: 'KeyN' });
+    if (counter() !== '2 / 4') problems.push('N failed under an input method');
+    if (press('z', { ctrlKey: true })) problems.push('undo reached the editor');
+    press('Escape');
+    return problems;
+  },
+  async linkKeepsShow() {
+    const problems = [];
+    let full = null;
+    const change = (node) => { full = node; document.dispatchEvent(new Event('fullscreenchange')); };
+    Object.defineProperty(document, 'fullscreenEnabled', { configurable: true, get: () => true });
+    Object.defineProperty(document, 'fullscreenElement', { configurable: true, get: () => full });
+    document.documentElement.requestFullscreen = async () => change(document.documentElement);
+    document.exitFullscreen = async () => change(null);
+    try {
+      await start(DECK.replace('甲的正文', '[外链](https://example.com/x)'));
+      press('ArrowRight');
+      const link = $('slide-frame').querySelector('a[href]');
+      link.addEventListener('click', (event) => event.preventDefault());
+      link.dispatchEvent(new MouseEvent('click', { bubbles: true, cancelable: true, detail: 1 }));
+      change(null);
+      if (!$('slideshow').open || counter() !== '2 / 4') problems.push('opening a link ended the show');
+      await sleep(0);
+      press('f');
+      await sleep(0);
+      change(null);
+      if ($('slideshow').open) problems.push('leaving fullscreen no longer ends the show');
+    } finally {
+      delete document.fullscreenEnabled;
+      delete document.fullscreenElement;
+      delete document.documentElement.requestFullscreen;
+      delete document.exitFullscreen;
+      if ($('slideshow').open) $('slide-exit').click();
+    }
     return problems;
   },
   async empty() {

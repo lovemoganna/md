@@ -2,9 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   DEFAULT_SLIDE_SETTINGS, SLIDE_SIZES, autoHeadingLevel, autoplayNext, clampIndex, clickAction, keyAction,
-  normalizeSlideSettings, relocate, slideSheet, splitRule, splitSections, swipeAction,
+  findHeading, isUndoKey, normalizeSlideSettings, relocate, slideSheet, splitRule, splitSections, swipeAction,
 } from '../src/slideDeck.js';
 import { normalizePageConfig } from '../src/articlePages.js';
+import { renderWeChatHtml } from '../src/wechatRenderer.js';
+import { DEFAULT_STYLE_STATE } from '../src/themes.js';
 
 /** 'h2 c --- | lead' describes blocks: c is content, --- a divider, | a page break. */
 const blocks = (spec) => spec.split(' ').map((word) => {
@@ -97,4 +99,43 @@ test('autoplay stops or loops, and a new layout keeps the place', () => {
   assert.equal(relocate({ section: 1, part: 5, index: 7, total: 9 }, after), 2);
   assert.equal(relocate({ section: -1, part: 0, index: 5, total: 10 }, after), 2);
   assert.equal(relocate(null, after), 0);
+});
+
+test('clicker keys and keys hidden by an input method', () => {
+  assert.equal(keyAction({ key: 'F5' }), 'start');
+  assert.equal(keyAction({ key: 'F5', shiftKey: true }), 'start');
+  assert.equal(keyAction({ key: 'F5', ctrlKey: true }), null);
+  for (const key of ['b', 'B', '.', '。']) assert.equal(keyAction({ key }), 'blank');
+  assert.equal(keyAction({ key: 'Process', code: 'KeyN' }), 'next');
+  assert.equal(keyAction({ key: 'Process', code: 'Period' }), 'blank');
+  assert.equal(keyAction({ key: 'Process', code: 'Escape' }), 'exit');
+  assert.equal(keyAction({ key: 'т', code: 'KeyN' }), 'next');
+  assert.equal(keyAction({ key: 'x', code: 'KeyN' }), null);
+  assert.equal(keyAction({ key: 'Process', code: 'constructor' }), null);
+  assert.equal(keyAction({}), null);
+  assert.ok(isUndoKey({ key: 'z', ctrlKey: true }) && isUndoKey({ key: 'Z', metaKey: true }));
+  assert.ok(!isUndoKey({ key: 'z' }) && !isUndoKey({ key: 'c', ctrlKey: true }));
+});
+
+test('anchors find their heading', () => {
+  const headings = ['Getting Started', '第二节：方法', '小结', '小结'];
+  assert.equal(findHeading('getting-started', headings), 0);
+  assert.equal(findHeading('第二节方法', headings), 1);
+  assert.equal(findHeading('小结-1', headings), 3);
+  assert.equal(findHeading('org1a2b', headings, '小结'), 2);
+  assert.equal(findHeading('missing', headings, '别处'), -1);
+});
+
+test('links are live on slides only', () => {
+  const md = '[外链](https://example.com) https://example.org [锚点](#part)\n\n## Part';
+  const article = renderWeChatHtml(md, DEFAULT_STYLE_STATE);
+  assert.equal(article.footnotesCount, 1);
+  assert.match(article.html, /article-footnotes/);
+  assert.match(article.html, /article-anchor/);
+  assert.doesNotMatch(article.html, /<a /);
+  const live = renderWeChatHtml(md, DEFAULT_STYLE_STATE, { liveLinks: true });
+  assert.equal(live.footnotesCount, 0);
+  assert.doesNotMatch(live.html, /article-footnotes|data-link-note|article-anchor/);
+  for (const href of ['https://example.com', 'https://example.org', '#part']) assert.ok(live.html.includes(`<a href="${href}"`), href);
+  assert.equal(renderWeChatHtml(md, DEFAULT_STYLE_STATE).html, article.html);
 });

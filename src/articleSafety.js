@@ -35,18 +35,36 @@ purifier.addHook('uponSanitizeElement', (node, { tagName }) => {
   }
 });
 
+let keepAnchors = false;
+const ANCHOR = 'data-slide-target';
+
+purifier.addHook('beforeSanitizeAttributes', (node) => {
+  if (!keepAnchors || !node.hasAttribute) return;
+  // The sanitizer drops ids such as "title" or "target". Slides still jump to them.
+  const id = node.getAttribute('id') || (node.localName === 'a' && node.getAttribute('name'));
+  if (id) node.setAttribute(ANCHOR, id);
+});
+
 purifier.addHook('afterSanitizeAttributes', (node) => {
   // An id that repeats one of the editor's own would break its controls.
   const existing = node.id && document.getElementById(node.id);
   if (existing && !articleContainer?.contains(existing)) node.removeAttribute('id');
 });
 
-/** Returns the article and the names of elements that had to be left out. */
-export function sanitizeArticle({ openTag, content }, container) {
+/**
+ * Returns the article and the names of elements that had to be left out.
+ * `anchors` remembers every id in `data-slide-target`, for the slideshow only.
+ */
+export function sanitizeArticle({ openTag, content }, container, { anchors = false } = {}) {
   articleContainer = container;
   const article = purifier.sanitize(`${openTag}</section>`, purifyOptions);
   // Parsed on its own, so a stray closing tag cannot end the article early.
-  article.firstElementChild.append(purifier.sanitize(content, purifyOptions));
+  keepAnchors = anchors;
+  try {
+    article.firstElementChild.append(purifier.sanitize(content, purifyOptions));
+  } finally {
+    keepAnchors = false;
+  }
   const removed = purifier.removed
     .map(({ element }) => (element?.nodeType === 1 ? element.nodeName.toLowerCase() : ''))
     // FORCE_BODY adds a <remove> marker of its own.

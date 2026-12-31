@@ -899,6 +899,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 
 /* Slideshow ----------------------------------------------------------------- */
 
+/* Sizes are read right after they change, so nothing may ease in, not even the .01ms of reduced motion. */
+[data-slide-measure] * { transition: none !important; }
 #slideshow {
   position: fixed;
   inset: 0;
@@ -995,6 +997,8 @@ button:disabled { opacity: var(--opacity-disabled); cursor: default; }
 .slide-keys dt { color: var(--text-primary); font: var(--type-caption-strong); }
 .slide-keys dd { margin: 0; color: var(--text-secondary); }
 #slideshow .toast-root { bottom: auto; top: var(--space-16); }
+#slideshow[data-blank] { background: var(--bg-inverse-blank); cursor: none; }
+#slideshow[data-blank] :is(.slide-frame, .slide-message, .slide-progress, .slide-bar, .toast-root) { visibility: hidden; }
 
 /* Breakpoints --------------------------------------------------------------- */
 
