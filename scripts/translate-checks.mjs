@@ -205,6 +205,8 @@ const checks = {
       'model missing': call?.body?.model === 'local-chat',
       'key sent': !call?.init?.headers?.authorization,
       'not appended': text().includes(MARK),
+      'found address missing': $('translate-local-help').textContent.includes('127.0.0.1:1235'),
+      'chrome prompt missing': $('translate-local-help').textContent.includes('lovemoganna.github.io wants to Access other apps and services on this device'),
     });
   },
   async chatKey() {

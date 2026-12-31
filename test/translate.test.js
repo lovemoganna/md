@@ -161,6 +161,9 @@ test('the English section keeps the Chinese layout and its own labels', () => {
   assert.match(html, />Tip</);
   assert.match(html, />注释</);
   assert.match(html, />Notes</);
+  assert.match(html, /\[注1\]/);
+  assert.match(html, /Notes[\s\S]*\[1\]/);
+  assert.doesNotMatch(html, /Notes[\s\S]*\[注1\]/);
   assert.match(html, /参考链接[\s\S]*文档/);
   assert.match(html, /References[\s\S]*docs/);
   assert.deepEqual([...html.matchAll(/>(\d{2})<\/span>/g)].map((match) => match[1]), ['01', '01']);
@@ -270,6 +273,7 @@ test('a local server is found and loaded chat models come first', async () => {
   };
   const found = await detectLocalServer('', { fetcher });
   assert.equal(found.base, 'http://127.0.0.1:1235/v1');
+  assert.ok(found.tried.includes('http://127.0.0.1:1234/v1'));
   assert.deepEqual(found.models.map((item) => item.id), ['chat-a', 'chat-b']);
   assert.equal(found.models[0].loaded, true);
 });

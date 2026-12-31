@@ -4,7 +4,7 @@ import {
   withCaption, withTranslation, withoutCaption, withoutTranslation,
 } from './markdownTranslate.js';
 import {
-  MYMEMORY_DAILY, MYMEMORY_HOST, PROVIDERS, browserAvailability, chatEndpoint, detectLocalServer,
+  MYMEMORY_DAILY, MYMEMORY_HOST, PROVIDERS, browserAvailability, chatEndpoint, detectLocalServer, localProbeBases,
   openBrowserEngine, openChatEngine, openMyMemoryEngine, providerById,
 } from './translateEngines.js';
 import { LINKEDIN_CAPTION_LIMIT, charCount } from './publishFields.js';
@@ -184,10 +184,12 @@ export function createTranslateDialog(host) {
     ui.localStatus.textContent = '正在查找本机模型…';
     ui.start.disabled = true;
     sync();
-    const found = await detectLocalServer(settings.localBase);
+    const live = !['localhost', '127.0.0.1', '[::1]'].includes(location.hostname);
+    const found = await detectLocalServer(settings.localBase, { timeout: 1500, promptTimeout: live ? 120000 : 1500 });
     if (turn !== localProbe || !dialog.open || ui.engine.value !== 'local') return;
-    if (!found || !found.models.length) {
+    if (!found.models.length) {
       ui.localStatus.textContent = '没有找到正在运行的本机模型。';
+      ui.localHelp.textContent = localHelpText('', found.tried, live);
       ui.localHelp.hidden = false;
       sync();
       return;
@@ -199,8 +201,21 @@ export function createTranslateDialog(host) {
     ui.localModel.disabled = false;
     ui.localModel.value = choices.some((item) => item.id === settings.localModel) ? settings.localModel : choices[0].id;
     ui.localStatus.textContent = `已找到 ${new URL(found.base).host}，已加载 ${loaded.length} 个模型。`;
+    ui.localHelp.textContent = localHelpText(found.base, found.tried, false);
+    ui.localHelp.hidden = false;
     ui.start.disabled = !doc?.plan.units.length;
     sync();
+  }
+
+  function localHelpText(foundBase, tried, liveMiss) {
+    const checked = (tried?.length ? tried : localProbeBases(settings.localBase)).join('、');
+    const address = foundBase
+      ? `当前找到的本机地址是 ${foundBase}。`
+      : `这次查找过 ${checked}，没有收到本机服务的回复。请确认 LM Studio 已启动本地服务器，并已加载可以对话的模型。`;
+    const cors = '如果服务没有返回跨域头，再到服务器设置里打开 CORS。';
+    const prompt = ' Chrome 的询问原文是「lovemoganna.github.io wants to Access other apps and services on this device」，按钮是 Allow 和 Block。';
+    const allow = liveMiss ? ' 没有收到本机服务回复时，请选 Allow。' : '';
+    return `${address}${cors}${prompt}${allow}`;
   }
 
   function setBusy(busy) {

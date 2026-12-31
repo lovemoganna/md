@@ -315,11 +315,11 @@ function modelsUrl(base) {
   return url.href;
 }
 
-async function readJson(fetcher, url, signal) {
+async function readJson(fetcher, url, signal, timeout = 1500) {
   const controller = new AbortController();
   const stop = () => controller.abort();
   signal?.addEventListener('abort', stop, { once: true });
-  const timer = setTimeout(stop, 1500);
+  const timer = setTimeout(stop, timeout);
   try {
     const response = await fetcher(url, { signal: controller.signal, credentials: 'omit', referrerPolicy: 'no-referrer', redirect: 'error' });
     if (!response.ok) return null;
@@ -334,16 +334,16 @@ async function readJson(fetcher, url, signal) {
 }
 
 /** Models a local OpenAI-compatible server is offering, loaded chat models first. */
-export async function listLocalModels(base, { fetcher = (...args) => fetch(...args), signal } = {}) {
+export async function listLocalModels(base, { fetcher = (...args) => fetch(...args), signal, timeout = 1500 } = {}) {
   const endpoint = chatEndpoint(base);
   if (!endpoint?.local) return null;
-  const listed = await readJson(fetcher, modelsUrl(base), signal);
+  const listed = await readJson(fetcher, modelsUrl(base), signal, timeout);
   const rows = Array.isArray(listed?.data) ? listed.data : Array.isArray(listed?.models) ? listed.models : null;
   if (!rows) return null;
   let loaded = null;
   try {
     const origin = new URL(endpoint.url).origin;
-    const detail = await readJson(fetcher, `${origin}/api/v0/models`, signal);
+    const detail = await readJson(fetcher, `${origin}/api/v0/models`, signal, timeout);
     if (Array.isArray(detail?.data)) loaded = detail.data;
   } catch { /* The OpenAI list is enough when the server has no LM Studio catalog. */ }
   const state = new Map((loaded || []).map((item) => [item.id, item]));
@@ -357,16 +357,23 @@ export async function listLocalModels(base, { fetcher = (...args) => fetch(...ar
   return models;
 }
 
-/** Find a running local server. The saved address is tried before the usual ports. */
-export async function detectLocalServer(saved = '', options = {}) {
+export const localProbeBases = (saved = '') => {
   const bases = [];
   for (const base of [saved, ...LOCAL_BASES]) {
     const clean = baseOf(base);
     if (clean && chatEndpoint(clean)?.local && !bases.includes(clean)) bases.push(clean);
   }
-  for (const base of bases) {
-    const models = await listLocalModels(base, options);
-    if (models) return { base, models };
+  return bases;
+};
+
+/** Find a running local server. The saved address is tried before the usual ports. */
+export async function detectLocalServer(saved = '', options = {}) {
+  const tried = localProbeBases(saved);
+  for (const [index, base] of tried.entries()) {
+    // A public page may wait on Chrome's device-access prompt before the first reply.
+    const timeout = index === 0 ? (options.promptTimeout ?? options.timeout ?? 1500) : (options.timeout ?? 1500);
+    const models = await listLocalModels(base, { ...options, timeout });
+    if (models) return { base, models, tried };
   }
-  return null;
+  return { base: '', models: [], tried };
 }

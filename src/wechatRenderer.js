@@ -1026,7 +1026,8 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
           if (!notes.has(token.id)) return escapeHtml(token.raw);
           const numbers = inEnglish || englishNoteIds.has(token.id) ? englishNoteNumbers : noteNumbers;
           if (!numbers.has(token.id)) numbers.set(token.id, numbers.size + 1);
-          return `<sup class="article-note-ref" style="font-size: ${Number((0.75 * markScale).toFixed(2))}em; line-height: 1; font-weight: 600; color: ${inlineTone === 'inverse' ? 'inherit' : noteColor}; margin: 0 1px; white-space: nowrap;">${formatNoteNumber(numbers.get(token.id), noteMark, '注')}</sup>`;
+          const prefix = numbers === englishNoteNumbers ? '' : '注';
+          return `<sup class="article-note-ref" style="font-size: ${Number((0.75 * markScale).toFixed(2))}em; line-height: 1; font-weight: 600; color: ${inlineTone === 'inverse' ? 'inherit' : noteColor}; margin: 0 1px; white-space: nowrap;">${formatNoteNumber(numbers.get(token.id), noteMark, prefix)}</sup>`;
         },
       },
       {
@@ -1590,16 +1591,16 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
   const htmlBody = markedInstance.parse(normalizedMarkdown);
 
   // Unreferenced notes stay visible so no written text disappears.
-  const noteItem = (id, number) =>
-    `<p style="margin: 6px 0; font-size: ${noteSize}px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${noteColor}; font-weight: 600;">${formatNoteNumber(number, noteMark, '注')}</span> ${markedInstance.parseInline(notes.get(id))}</p>`;
-  const noteSection = (title, numbers, ids) => {
+  const noteItem = (id, number, prefix) =>
+    `<p style="margin: 6px 0; font-size: ${noteSize}px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${noteColor}; font-weight: 600;">${formatNoteNumber(number, noteMark, prefix)}</span> ${markedInstance.parseInline(notes.get(id))}</p>`;
+  const noteSection = (title, numbers, ids, prefix) => {
     for (const id of ids) if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
     if (!numbers.size) return '';
-    const items = [...numbers].map(([id, number]) => noteItem(id, number)).join('');
+    const items = [...numbers].map(([id, number]) => noteItem(id, number, prefix)).join('');
     return `<section class="article-notes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: ${noteSize + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">${title}</p>${items}</section>`;
   };
-  const notesHtml = noteSection('注释', noteNumbers, [...notes.keys()].filter((id) => !englishNoteIds.has(id)))
-    + noteSection('Notes', englishNoteNumbers, [...notes.keys()].filter((id) => englishNoteIds.has(id)));
+  const notesHtml = noteSection('注释', noteNumbers, [...notes.keys()].filter((id) => !englishNoteIds.has(id)), '注')
+    + noteSection('Notes', englishNoteNumbers, [...notes.keys()].filter((id) => englishNoteIds.has(id)), '');
 
   // Word count & reading time stats
   const plainText = articleMarkdown
