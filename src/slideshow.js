@@ -62,7 +62,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   let ownsFullscreen = false;
   let leavingFullscreen = false;
   let press = null;
-  let swiped = false;
+  let touched = false;
   let active = false;
 
   const options = (select, entries) => select.replaceChildren(...entries.map(([value, label]) => new Option(label, value)));
@@ -106,6 +106,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     const total = deck.slides.length;
     const at = total ? index + 1 : 0;
     count.textContent = `${at} / ${total}`;
+    count.setAttribute('aria-label', `${at} / ${total}，打开幻灯片目录`);
     progress.setAttribute('aria-valuemax', String(Math.max(1, total)));
     progress.setAttribute('aria-valuenow', String(at));
     progress.setAttribute('aria-valuetext', `第 ${at} 页，共 ${total} 页`);
@@ -114,6 +115,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     mark(next, index >= total - 1);
     mark(autoplay, total < 2);
     mark(panels.overview[1], !total);
+    mark(count, !total);
     autoplay.setAttribute('aria-pressed', String(playing));
     setIcon(autoplay, playing ? 'pause' : 'play');
     const full = Boolean(fullscreenElement());
@@ -149,15 +151,14 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   function schedule() {
     clearTimeout(timer);
     if (!playing) return;
-    timer = setTimeout(() => {
-      const target = autoplayNext(index, deck.slides.length, settings.loop);
-      if (target < 0) {
-        setPlaying(false);
-        status.textContent = '自动播放已结束';
-        return;
-      }
-      show(target);
-    }, settings.seconds * 1000);
+    const target = autoplayNext(index, deck.slides.length, settings.loop);
+    if (target < 0) {
+      playing = false;
+      sync();
+      status.textContent = `${status.textContent}。自动播放已结束`;
+      return;
+    }
+    timer = setTimeout(() => show(target), settings.seconds * 1000);
   }
 
   function setPlaying(on) {
@@ -193,7 +194,8 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
         panel.scrollTop = Math.max(0, target.offsetTop - panel.clientHeight / 2);
       }
     } else if (before && restore) {
-      panels[before][1].focus({ preventScroll: true });
+      const toggle = panels[before][1];
+      (toggle.getClientRects().length ? toggle : count).focus({ preventScroll: true });
     }
   }
 
@@ -308,6 +310,8 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     deck = { slides: [], config: null, sheet: null };
     index = 0;
     playing = false;
+    press = null;
+    touched = false;
     frame.removeAttribute('style');
     frame.replaceChildren();
     overviewList.replaceChildren();
@@ -431,6 +435,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
   onPress(fullscreen, actions.fullscreen);
   onPress($('slide-exit'), close);
   panels.overview[1].addEventListener('click', () => togglePanel('overview'));
+  count.addEventListener('click', () => togglePanel('overview'));
   panels.settings[1].addEventListener('click', () => togglePanel('settings'));
   overviewList.addEventListener('click', (event) => {
     const item = event.target.closest('[data-slide]');
@@ -456,23 +461,41 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
     layOut();
   });
 
+  const controlAt = (event) => {
+    const control = event.target instanceof Element ? event.target.closest(INTERACTIVE) : null;
+    return control && frame.contains(control) ? control : null;
+  };
+  const turnAt = (x) => {
+    const box = stage.getBoundingClientRect();
+    actions[clickAction(x - box.left, box.width)]();
+  };
+
+  // Touches act when the finger lifts: browsers drop the click that follows a quick swipe.
   stage.addEventListener('pointerdown', (event) => {
-    swiped = false;
-    press = event.isPrimary && event.pointerType !== 'mouse' ? { x: event.clientX, y: event.clientY, id: event.pointerId } : null;
+    touched = false;
+    press = event.isPrimary && event.pointerType !== 'mouse'
+      ? { x: event.clientX, y: event.clientY, id: event.pointerId, time: event.timeStamp } : null;
   });
   stage.addEventListener('pointercancel', () => { press = null; });
   stage.addEventListener('pointerup', (event) => {
     if (!press || press.id !== event.pointerId) return;
-    const action = swipeAction(event.clientX - press.x, event.clientY - press.y, stage.clientWidth);
+    const dx = event.clientX - press.x;
+    const dy = event.clientY - press.y;
+    const held = event.timeStamp - press.time > 500;
     press = null;
-    if (!action) return;
-    swiped = true;
-    if (openPanel()) setPanel(null, { restore: false });
-    else actions[action]();
+    const action = swipeAction(dx, dy, stage.clientWidth);
+    if (!action && controlAt(event) && !openPanel()) return;
+    touched = true;
+    if (openPanel()) {
+      setPanel(null, { restore: false });
+      dialog.focus({ preventScroll: true });
+    } else if (action) actions[action]();
+    else if (!held && Math.hypot(dx, dy) < 16) turnAt(event.clientX);
   });
   stage.addEventListener('click', (event) => {
-    if (swiped) {
-      swiped = false;
+    // A click from the keyboard has no detail.
+    if (touched && event.detail > 0) {
+      touched = false;
       return;
     }
     if (openPanel()) {
@@ -481,9 +504,8 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
       dialog.focus({ preventScroll: true });
       return;
     }
-    const target = event.target instanceof Element ? event.target : stage;
-    const control = target.closest(INTERACTIVE);
-    if (control && frame.contains(control)) {
+    const control = controlAt(event);
+    if (control) {
       const href = control.getAttribute('href') || '';
       if (control.localName === 'summary') event.preventDefault();
       if (href.startsWith('#')) {
@@ -496,8 +518,7 @@ export function createSlideshow({ load, isEmpty, notify, onToggle = () => {}, re
       return;
     }
     if (String(getSelection() || '').trim()) return;
-    const box = stage.getBoundingClientRect();
-    actions[clickAction(event.clientX - box.left, box.width)]();
+    turnAt(event.clientX);
   });
 
   new ResizeObserver(() => {

@@ -47,6 +47,10 @@ const component = (name) => `${styleTab('component')} document.querySelector('[d
 const MANY_DRAFTS = `for (let i = 0; i < 20; i++) document.getElementById('btn-new-doc').click(); ${type(Array.from({ length: 50 }, (_, i) => `## 小节 ${i + 1}`).join('\n\n'))}`;
 const LONG_TITLE = `# ${'很长的文章标题没有任何空格'.repeat(6)}averyveryverylongwordwithoutanybreaks\n\n正文`;
 
+// The window keeps its size, and a panel opens once the slides are there.
+const slides = (then = '') => `document.documentElement.requestFullscreen = () => Promise.reject(new Error('audit')); ${click('btn-slideshow')}
+  new Promise((resolve) => { const wait = () => (document.querySelector('#slide-frame .slide-page') ? resolve() : setTimeout(wait, 50)); wait(); }).then(() => { ${then} });`;
+
 const STATES = {
   write: '',
   'write-empty': type(''),
@@ -76,6 +80,9 @@ const STATES = {
   'export-long-title': `${type(LONG_TITLE)} ${click('btn-publish-modal')}`,
   toast: `${click('btn-toggle-sidebar')} ${click('btn-new-doc')}`,
   update: `document.getElementById('build-update').hidden = false;`,
+  slides: slides(),
+  'slides-overview': slides(click('slide-overview-toggle')),
+  'slides-settings': slides(`${click('slide-settings-toggle')} ${click('slide-dark')}`),
 };
 
 /** What must be on screen, so a state that failed to open is not counted as checked. */
@@ -88,7 +95,8 @@ const expected = (state) => {
     'style-brand': '#input-footer-cta', 'style-advanced': '#custom-css-input',
     'style-light-color': '#color-contrast-hint', 'style-css-contrast': '#css-contrast-hint', 'export-contrast': '#modal-contrast-note',
     'export-toast': '.toast-item', toast: '.toast-item', update: '#build-update',
-  }[state] || { write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
+    'slides-overview': '#slide-overview', 'slides-settings': '#slide-settings',
+  }[state] || { slides: '#slide-frame .slide-page', write: '#md-editor-input', preview: '.mode-preview #preview-pane', library: '#toc-list-container', export: '#publish-modal' }[state.split('-')[0]];
 };
 
 /** Runs in the page. Article content is measured separately by article-audit.mjs. */
@@ -104,7 +112,7 @@ function measure({ touch }) {
   const dialog = document.querySelector('dialog[open]');
   const root = dialog || document.body;
   const shown = (element) => element.checkVisibility({ visibilityProperty: true, opacityProperty: true })
-    && !element.closest('.sr-only, [inert]') && !article.contains(element) && !pages.contains(element);
+    && !element.closest('.sr-only, [inert], #slide-frame') && !article.contains(element) && !pages.contains(element);
   if (document.getElementById('preview-pane').checkVisibility() && ![...article.children, ...pages.children].some((child) => child.checkVisibility({ visibilityProperty: true, opacityProperty: true }) && child.getBoundingClientRect().height > 20)) {
     report('no-article', article, 'the preview shows nothing');
   }
@@ -338,7 +346,7 @@ async function auditScreens() {
     const issues = await page.run(`(${measure})(${JSON.stringify(viewport)})`);
 
     await page.run(axe);
-    const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content'], ['#page-preview-stage']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
+    const violations = await page.run(`axe.run({ exclude: [['#wechat-preview-content'], ['#page-preview-stage'], ['#slide-frame']] }, { runOnly: ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa', 'best-practice'] })
       .then(({ violations }) => violations.map(({ id, nodes }) => ({ id, nodes: nodes.map(({ target, any }) => ({ target: target.join(' '), detail: any[0]?.message.slice(0, 150) || '' })) })))`);
     for (const { id, nodes } of violations) for (const { target, detail } of nodes) issues.push({ check: `axe:${id}`, target, detail });
     if (shots) {

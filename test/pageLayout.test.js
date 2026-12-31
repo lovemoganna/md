@@ -108,7 +108,7 @@ async function inBrowser(browser, path, limit = 150000) {
       name: 'page-layout-checks',
       // Installed fonts only, so results do not depend on the network.
       transformIndexHtml: (html) => html.replace(/<link[^>]*fonts\.(googleapis|gstatic)\.com[^>]*>/g, '')
-        .replace('</body>', '<script type="module" src="/scripts/export-flow-checks.mjs"></script></body>'),
+        .replace('</body>', `<script type="module" src="/scripts/${path.includes('slides') ? 'slideshow' : 'export-flow'}-checks.mjs"></script></body>`),
       configureServer(dev) {
         dev.middlewares.use('/checks', (request, response) => {
           response.setHeader('content-type', 'text/html; charset=utf-8');
@@ -140,7 +140,7 @@ async function inBrowser(browser, path, limit = 150000) {
   try {
     await server.listen();
     browser.prepare?.(profile);
-    const url = `http://127.0.0.1:${server.httpServer.address().port}${path}?site=${site.address().port}`;
+    const url = `http://127.0.0.1:${server.httpServer.address().port}${path}${path.includes('?') ? '&' : '?'}site=${site.address().port}`;
     child = spawn(browser.path, browser.args(profile, url), {
       stdio: 'ignore',
       detached: process.platform !== 'win32',
@@ -168,6 +168,7 @@ async function inBrowser(browser, path, limit = 150000) {
 const suites = [
   { title: 'pages keep their content and layout', path: '/checks', least: 20 },
   { title: 'repeated exports of a photo article stay complete', path: '/', least: 9 },
+  { title: 'slides fit and play', path: '/?slides', least: 15 },
 ];
 
 for (const browser of browsers) {

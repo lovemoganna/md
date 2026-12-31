@@ -111,6 +111,31 @@ function labelOf(body) {
   return body.querySelector('img')?.getAttribute('alt') || body.querySelector('[role="math"]')?.getAttribute('aria-label') || '';
 }
 
+const sectionOf = (page) => {
+  const marked = page.firstElementChild.querySelector('[data-slide-section]');
+  return marked ? Number(marked.getAttribute('data-slide-section')) : -1;
+};
+
+// A section this much too long for one slide is shown a little smaller instead of being cut.
+const SHRINK = 0.8;
+
+/** Put the content of a larger sheet, scaled down, on a sheet of the usual size. */
+function shrinkInto(page, from, to) {
+  const body = page.firstElementChild;
+  const ratio = (to.width - to.margin * 2) / (from.width - from.margin * 2);
+  const custom = page.style.getPropertyPriority('width');
+  for (const [name, value] of [['width', to.width], ['height', to.height], ['padding', to.margin]]) page.style.setProperty(name, `${value}px`, custom);
+  const frame = page.ownerDocument.createElement('div');
+  frame.setAttribute('data-slide-shrunk', '');
+  const inner = page.ownerDocument.createElement('div');
+  inner.style.cssText = `display:flow-root;width:${from.width - from.margin * 2}px;transform:scale(${ratio});transform-origin:top left;`;
+  inner.append(...body.childNodes);
+  frame.append(inner);
+  body.append(frame);
+  frame.style.height = `${Math.ceil(inner.getBoundingClientRect().height * ratio)}px`;
+  return page;
+}
+
 /**
  * Lay `article` out as slides. `sheet` comes from `slideSheet`.
  * Resolves to { slides: [{ page, section, part, label }], rule, config }.
@@ -158,18 +183,68 @@ export async function layOutSlides(article, sheet, { split = 'auto', dark = fals
     source.classList.remove('article-page-body');
     source.remove();
 
-    const result = await paginateLoadedArticle(source, config, { dark, customCss, slides: true });
+    const options = { dark, customCss, slides: true };
+    const result = await paginateLoadedArticle(source, config, options);
     const limit = pageContentHeight(result.config);
     host.replaceChildren(...result.pages);
     await settleImages(host);
+
+    const heights = result.pages.map((page) => page.firstElementChild.getBoundingClientRect().height);
+    const groups = [];
+    result.pages.forEach((page, i) => {
+      const section = sectionOf(page);
+      if (groups.at(-1)?.section === section) groups.at(-1).pages.push({ page, height: heights[i] });
+      else groups.push({ section, pages: [{ page, height: heights[i] }] });
+    });
+    // Long articles stop polishing after a while, so that the show starts promptly.
+    const deadline = performance.now() + 600;
+    const relay = async (section, shape) => {
+      const part = source.cloneNode(false);
+      for (const node of source.children) {
+        if (node.getAttribute('data-slide-section') === String(section)) part.append(node.cloneNode(true));
+      }
+      const again = await paginateLoadedArticle(part, { ...config, ...shape }, options);
+      host.append(...again.pages);
+      await Promise.all(again.pages.map((page) => settleImages(page)));
+      return again;
+    };
+    const pages = [];
+    for (const { section, pages: group } of groups) {
+      let chosen = group.map(({ page }) => page);
+      const total = group.reduce((sum, { height }) => sum + height, 0);
+      const polish = section >= 0 && performance.now() < deadline;
+      if (polish && group.length === 2 && total <= limit / SHRINK) {
+        const ratio = Math.max(SHRINK, Math.min(0.95, (limit / total) * 0.97));
+        const again = await relay(section, { width: Math.round(config.width / ratio), height: Math.round(config.height / ratio), margin: Math.round(config.margin / ratio) });
+        if (again.pages.length === 1) chosen = [shrinkInto(again.pages[0], again.config, result.config)];
+        else again.pages.forEach((page) => page.remove());
+      }
+      // Spread the content when the last slide of a section holds only a line or two.
+      if (polish && chosen.length > 1 && group.at(-1).height < limit * 0.3) {
+        for (const share of [1.08, 1.2]) {
+          const height = Math.ceil((total / group.length) * share) + config.margin * 2;
+          if (height >= config.height || height < 240) break;
+          const again = await relay(section, { height });
+          if (again.pages.length === group.length && !again.pages.some((page) => page.querySelector('[data-page-scaled]'))) {
+            for (const page of again.pages) page.style.setProperty('height', `${config.height}px`, customCss ? 'important' : '');
+            chosen = again.pages;
+            break;
+          }
+          again.pages.forEach((page) => page.remove());
+        }
+      }
+      if (chosen[0] !== group[0].page) group.forEach(({ page }) => page.remove());
+      pages.push(...chosen);
+    }
+    result.pages = pages;
+    host.replaceChildren(...pages);
 
     let previous = -1;
     let part = 0;
     let title = '';
     const slides = result.pages.map((page, index) => {
       const body = page.firstElementChild;
-      const marked = body.querySelector('[data-slide-section]');
-      const section = marked ? Number(marked.getAttribute('data-slide-section')) : Math.max(0, previous);
+      const section = sectionOf(page) >= 0 ? sectionOf(page) : Math.max(0, previous);
       part = section === previous ? part + 1 : 0;
       previous = section;
       const heading = body.querySelector('h1, h2, h3, h4, h5, h6');

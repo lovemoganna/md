@@ -12,11 +12,14 @@ export const SPLIT_MODES = {
   h3: 'H1–H3 标题',
 };
 
-/** Logical width of a 16:9 slide. The article keeps its own font size; a narrower sheet shows it larger. */
+/**
+ * Logical width of a 16:9 slide. The article keeps its own font size; a narrower sheet shows it larger.
+ * `small` is for screens that show a 16:9 slide narrower than 760 pixels.
+ */
 export const SLIDE_SIZES = {
-  large: { label: '大', width: 672, portrait: 320 },
-  standard: { label: '标准', width: 768, portrait: 360 },
-  compact: { label: '紧凑', width: 960, portrait: 420 },
+  large: { label: '大', width: 672, small: 512, portrait: 300 },
+  standard: { label: '标准', width: 768, small: 576, portrait: 340 },
+  compact: { label: '紧凑', width: 960, small: 704, portrait: 400 },
 };
 
 export const AUTOPLAY_SECONDS = [3, 5, 10, 15, 30];
@@ -42,17 +45,19 @@ export function normalizeSlideSettings(input) {
 export function slideSheet({ size = 'standard', shape = 'auto' } = {}, view = { width: 1280, height: 720 }) {
   const chosen = SLIDE_SIZES[size] || SLIDE_SIZES.standard;
   const upright = view.width < 760 && view.height > view.width;
+  const small = Math.min(view.width, (view.height * 16) / 9) < 760;
+  const across = small ? chosen.small : chosen.width;
   if (shape === 'fill' || (shape === 'auto' && upright)) {
     const ratio = view.height / Math.max(1, view.width);
-    let width = ratio >= 1 ? chosen.portrait : chosen.width;
+    let width = ratio >= 1 ? chosen.portrait : across;
     let height = Math.round(width * ratio);
-    // The paginator accepts 320 to 4096 pixels on each side.
-    const grow = Math.max(1, 320 / Math.min(width, height));
-    width = Math.round(width * grow);
-    height = Math.min(4096, Math.max(320, Math.round(height * grow)));
-    return { width, height, margin: ratio >= 1 ? 24 : 32, wide: false };
+    // For slides the paginator accepts sides from 240 by 200 up to 4096 pixels.
+    const grow = Math.max(1, 240 / width, 200 / height);
+    width = Math.min(4096, Math.round(width * grow));
+    height = Math.min(4096, Math.max(200, Math.round(height * grow)));
+    return { width, height, margin: ratio >= 1 || small ? 24 : 32, wide: false };
   }
-  return { width: chosen.width, height: (chosen.width * 9) / 16, margin: Math.round(chosen.width / 20), wide: true };
+  return { width: across, height: (across * 9) / 16, margin: Math.round(across / 20), wide: true };
 }
 
 /**
@@ -110,6 +115,10 @@ export function splitSections(blocks, mode = 'auto') {
     current.push(index);
   });
   close();
+  if (sections.length > 1 && sections[0].every((at) => blocks[at].kind === 'lead')) {
+    const lead = sections.shift();
+    sections[0].unshift(...lead);
+  }
   return sections;
 }
 

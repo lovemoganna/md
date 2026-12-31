@@ -780,6 +780,12 @@ function keepLoadedImages(column) {
 
 function prepare(article, rawConfig, { dark = false, customCss = false, slides = false } = {}) {
   const config = normalizePageConfig(rawConfig);
+  // Slides on a phone are laid out on smaller sheets than exported pages.
+  if (slides) {
+    config.width = clamp(rawConfig.width, 240, 4096, config.width);
+    config.height = clamp(rawConfig.height, 200, 4096, config.height);
+    config.margin = clamp(rawConfig.margin, 16, Math.floor(Math.min(config.width, config.height) / 3), config.margin);
+  }
   const doc = article.ownerDocument;
   const source = article.cloneNode(true);
   source.querySelectorAll('[data-wechat-strip]').forEach((node) => node.remove());
@@ -837,6 +843,15 @@ function fitBelow(node, room, limit) {
   force(image, 'max-width', '100%');
   force(image, 'object-fit', 'contain');
   return height() <= room;
+}
+
+/** A short line that introduces the code, table, list or picture after it. */
+function introduces(node, next) {
+  if (node?.localName !== 'p' || node.hasAttribute('data-page-continued') || !next) return false;
+  const text = node.textContent.trim();
+  if (!text || text.length > 80) return false;
+  if (/[:：]$/.test(text)) return true;
+  return text.length <= 40 && next.matches('.wechat-code-card, pre, .article-table, table, figure, .article-math');
 }
 
 function layOut({ config, dark, source, host, column, slides }) {
@@ -908,6 +923,7 @@ function layOut({ config, dark, source, host, column, slides }) {
 
       if (current.length) {
         let keep = current.length;
+        if (slides && introduces(current[keep - 1], node)) keep--;
         while (keep > 0 && isHeading(current[keep - 1])) keep--;
         const leads = current.slice(keep);
         const box = node.getBoundingClientRect();
@@ -922,9 +938,9 @@ function layOut({ config, dark, source, host, column, slides }) {
           current.push(node);
           continue;
         }
-        const fills = slides && node.matches('ul, ol, blockquote, .wechat-code-card, .article-table, .article-callout, .article-notes, .article-footnotes')
+        const fills = slides && !leads.some((lead) => !isHeading(lead)) && node.matches('ul, ol, blockquote, .wechat-code-card, .article-table, .article-callout, .article-notes, .article-footnotes')
           && whole > limit * 0.4 && room >= limit * 0.3;
-        const wanted = fills || onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
+        const wanted = fills || (slides && leads.length && !isHeading(leads.at(-1)) && room >= limit * 0.3) || onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
         const parts = wanted ? splitInPlace(node, onlyLeads ? 1 : 3) : null;
         if (parts) {
           current.push(parts.head);
