@@ -1008,8 +1008,10 @@ function layOut({ config, dark, source, host, column, slides, fill }) {
           && whole > limit * 0.4 && room >= limit * 0.3
           // Short code and tables that fit on a sheet of their own stay whole.
           && !(node.matches('.wechat-code-card, .article-table') && whole <= limit * 0.7);
-        const wanted = fills || (slides && leads.length && !isHeading(leads.at(-1)) && room >= limit * 0.3) || onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
-        const parts = wanted ? splitInPlace(node, onlyLeads ? 1 : 3) : null;
+        // Slides keep a short table or code card together. Exported pages use
+        // the room that is left, so a table can start with the rows that fit.
+        const wanted = !slides || fills || (leads.length && !isHeading(leads.at(-1)) && room >= limit * 0.3) || onlyLeads || (tall && room >= Math.min(160, limit / 4)) || (leads.length && whole > limit / 2 && room >= 160);
+        const parts = wanted ? splitInPlace(node, onlyLeads || !slides ? 1 : 3) : null;
         if (parts) {
           current.push(parts.head);
           commit();

@@ -299,6 +299,34 @@ const checks = {
     ];
   },
 
+  leftoverTable() {
+    const line = 'This year the household checks spending by quarter, including rent, utilities, commuting, insurance, textbooks, and a checkup.';
+    const intro = Array.from({ length: 8 }, () => line).join('\n\n');
+    const md = `# Annual spending\n\n${intro}\n\n| Year | Item | Amount |\n| --- | --- | --- |\n| 2023 | Rent | 24000 |\n| 2023 | Utilities | 1800 |\n| 2023 | Commuting | 960 |\n| 2024 | Rent | 25200 |\n| 2024 | Utilities | 1920 |\n| 2024 | Commuting | 1080 |\n| 2024 | Insurance | 3600 |\n| 2024 | Textbooks | 800 |\n| 2025 | Rent | 26400 |\n| 2025 | Utilities | 2040 |\n| 2025 | Commuting | 1200 |\n| 2025 | Insurance | 3840 |\n| 2025 | Textbooks | 900 |\n| 2025 | Checkup | 1500 |\n\nAfter the check, the English side ends.`;
+    const pages = paginate(md);
+    const problems = check(pages, '', 0);
+    const first = pages.find((page) => bodyText(page).includes('Annual spending'));
+    const rows = first ? [...first.querySelectorAll('tbody tr')] : [];
+    const leftover = first ? mounted(first, (copy) => {
+      const limit = config.height - config.margin * 2 - 28;
+      return limit - copy.firstElementChild.getBoundingClientRect().height;
+    }) : Infinity;
+    if (!first) problems.push('the English heading left the first page');
+    if (!rows.length) problems.push('the table jumped wholly off the page that still had room');
+    if (rows.length && rows[0].cells[0].textContent.trim() !== '2023') problems.push('the continued table did not start from the Year row');
+    if (rows.length >= 14) problems.push('the table did not continue onto the next page');
+    if (leftover > 180) problems.push(`the English page still left ${Math.round(leftover)}px unused`);
+    const chinese = paginate(`# 年度开支\n\n${Array.from({ length: 8 }, () => '这一年的开支按季度核对，房租、水电、通勤、保险、教材和体检都要记下来。').join('\n\n')}\n\n| 年份 | 项目 | 金额 |\n| --- | --- | --- |\n| 2023 | 房租 | 24000 |\n| 2023 | 水电 | 1800 |\n| 2023 | 通勤 | 960 |\n| 2024 | 房租 | 25200 |\n| 2024 | 水电 | 1920 |\n| 2024 | 通勤 | 1080 |\n| 2024 | 保险 | 3600 |\n| 2024 | 教材 | 800 |\n| 2025 | 房租 | 26400 |\n| 2025 | 水电 | 2040 |\n| 2025 | 通勤 | 1200 |\n| 2025 | 保险 | 3840 |\n| 2025 | 教材 | 900 |\n| 2025 | 体检 | 1500 |\n\n核对之后，中文这一侧结束。`);
+    if (chinese.length !== 1) problems.push(`the Chinese page split into ${chinese.length} pages`);
+    if (![...chinese[0].querySelectorAll('tbody tr')].length) problems.push('the Chinese table left its page');
+    pages.forEach((page, i) => mounted(page, (copy) => {
+      const limit = config.height - config.margin * 2 - 28;
+      if (copy.firstElementChild.getBoundingClientRect().height > limit + 1) problems.push(`English page ${i + 1} overflowed`);
+      if (copy.querySelector('[data-page-scaled]')) problems.push(`English page ${i + 1} was scaled`);
+    }));
+    return problems.slice(0, 6);
+  },
+
   cellFormulas() {
     const sum = (n) => `$${rep(n, (i) => `b_{${i}}`).join('+')}$`;
     const problems = [];
