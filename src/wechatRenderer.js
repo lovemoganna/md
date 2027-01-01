@@ -779,7 +779,9 @@ export function resolveNoteColor(style) {
 
 export const noteMarkScale = (style) => ({ standard: 1, small: 0.85, large: 1.2 })[componentStyleValue(style, 'footnoteMarkSize')];
 
-export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit', listStyle = 'card', mark = 'bracket', size = 14, hint = true, title = '参考链接', hintText = '长按网址复制，再到浏览器打开。' } = {}) {
+export const ENGLISH_ARTICLE_START = '<div class="article-english-start" data-english-start="" hidden></div>';
+
+export function renderLinkReferences(references, { accent = '#374151', fontCss = 'inherit', listStyle = 'card', mark = 'bracket', size = 14, hint = true, title = '参考链接', hintText = '长按网址复制，再到浏览器打开。', lang = '' } = {}) {
   const px = Number(size);
   const frame = listStyle === 'plain' ? '' : 'padding: 8px 10px; background-color: #F6F7F9; border-radius: 4px; ';
   const address = `margin: 0; ${frame}font-size: ${px}px; line-height: 1.6; letter-spacing: 0; color: #333842; text-align: left; word-break: break-all; -webkit-user-select: all; user-select: all; font-family: ${fontCss};`;
@@ -787,7 +789,8 @@ export function renderLinkReferences(references, { accent = '#374151', fontCss =
     const label = title && title !== url ? ` ${escapeHtml(title)}` : '';
     return `<p style="margin: 12px 0 4px; font-size: ${px}px; line-height: 1.6; color: #374151; text-align: left; font-family: ${fontCss};"><span style="color: ${accent}; font-weight: 600;">${formatNoteNumber(number, mark)}</span>${label}</p><p style="${address}">${escapeHtml(url)}</p>`;
   }).join('');
-  return `<section class="article-footnotes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: ${px + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">${title}</p>${hint ? `<p style="margin: 2px 0 0; font-size: ${Math.max(12, px - 1)}px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">${hintText}</p>` : ''}${items}</section>`;
+  const langAttr = lang ? ` data-article-lang="${lang}"` : '';
+  return `<section class="article-footnotes"${langAttr} style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0; font-size: ${px + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${fontCss};">${title}</p>${hint ? `<p style="margin: 2px 0 0; font-size: ${Math.max(12, px - 1)}px; line-height: 1.6; color: #6B7280; text-align: left; font-family: ${fontCss};">${hintText}</p>` : ''}${items}</section>`;
 }
 
 /**
@@ -1525,8 +1528,8 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
 
     html(token) {
       if (/^\s*<a\s+id=["']org[a-z0-9]+["']\s*><\/a>\s*$/i.test(token.text)) return '';
-      // Marks where an appended translation starts; only the editor needs it.
-      if (/^\s*<!--\s*english-translation\s*-->\s*$/i.test(token.text)) { inEnglish = true; h2Counter = 0; return ''; }
+      // Marks where an appended translation starts so each language keeps its own notes.
+      if (/^\s*<!--\s*english-translation\s*-->\s*$/i.test(token.text)) { inEnglish = true; h2Counter = 0; return ENGLISH_ARTICLE_START; }
       // A manual page break is hidden in the article and only used when paging.
       if (/^\s*<!--\s*pagebreak\s*-->\s*$/i.test(token.text)) return '<div class="article-page-break" data-page-break="" hidden></div>';
       // Common bare tags get the same look as their Markdown counterparts.
@@ -1593,14 +1596,16 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
   // Unreferenced notes stay visible so no written text disappears.
   const noteItem = (id, number, prefix) =>
     `<p style="margin: 6px 0; font-size: ${noteSize}px; line-height: 1.7; color: #525866; text-align: left; word-break: break-word; font-family: ${captionFontCss};"><span style="color: ${noteColor}; font-weight: 600;">${formatNoteNumber(number, noteMark, prefix)}</span> ${markedInstance.parseInline(notes.get(id))}</p>`;
-  const noteSection = (title, numbers, ids, prefix) => {
+  const noteSection = (title, numbers, ids, prefix, lang = '') => {
     for (const id of ids) if (!numbers.has(id)) numbers.set(id, numbers.size + 1);
     if (!numbers.size) return '';
     const items = [...numbers].map(([id, number]) => noteItem(id, number, prefix)).join('');
-    return `<section class="article-notes" style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: ${noteSize + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">${title}</p>${items}</section>`;
+    const langAttr = lang ? ` data-article-lang="${lang}"` : '';
+    return `<section class="article-notes"${langAttr} style="margin-top: 28px; padding-top: 14px; border-top: 1px solid #E5E7EB;"><p style="margin: 0 0 6px; font-size: ${noteSize + 1}px; line-height: 1.6; font-weight: 700; color: #374151; font-family: ${captionFontCss};">${title}</p>${items}</section>`;
   };
-  const notesHtml = noteSection('注释', noteNumbers, [...notes.keys()].filter((id) => !englishNoteIds.has(id)), '注')
-    + noteSection('Notes', englishNoteNumbers, [...notes.keys()].filter((id) => englishNoteIds.has(id)), '');
+  const bilingual = inEnglish || englishNoteIds.size > 0 || englishNoteNumbers.size > 0 || englishFootnotes.length > 0;
+  const chineseNotesHtml = noteSection('注释', noteNumbers, [...notes.keys()].filter((id) => !englishNoteIds.has(id)), '注', bilingual ? 'zh' : '');
+  const englishNotesHtml = noteSection('Notes', englishNoteNumbers, [...notes.keys()].filter((id) => englishNoteIds.has(id)), '', 'en');
 
   // Word count & reading time stats
   const plainText = articleMarkdown
@@ -1625,20 +1630,19 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
   );
 
   // Append footnote references section (uses captionFontCss)
-  let footnotesHtml = '';
   const referenceOptions = { accent: noteColor, fontCss: captionFontCss, listStyle: option('footnoteList'), mark: noteMark, size: noteSize, hint: option('footnoteHint') === 'show' };
-  if (styleState.footnoteLinks && footnotes.length > 0) {
-    footnotesHtml = renderLinkReferences(
+  const chineseFootnotesHtml = styleState.footnoteLinks && footnotes.length > 0
+    ? renderLinkReferences(
       footnotes.map(({ title, url }, index) => ({ number: index + 1, title, url })),
-      referenceOptions
-    );
-  }
-  if (styleState.footnoteLinks && englishFootnotes.length > 0) {
-    footnotesHtml += renderLinkReferences(
+      bilingual ? { ...referenceOptions, lang: 'zh' } : referenceOptions
+    )
+    : '';
+  const englishFootnotesHtml = styleState.footnoteLinks && englishFootnotes.length > 0
+    ? renderLinkReferences(
       englishFootnotes.map(({ title, url }, index) => ({ number: index + 1, title, url })),
-      { ...referenceOptions, title: 'References', hintText: 'Press and hold the address to copy it, then open it in a browser.' }
-    );
-  }
+      { ...referenceOptions, title: 'References', hintText: 'Press and hold the address to copy it, then open it in a browser.', lang: 'en' }
+    )
+    : '';
 
   // Append Optional WeChat Native Footer Card (uses brandFontCss)
   const footerCardHtml = renderWeChatFooterCard(styleState, brandFontCss);
@@ -1648,8 +1652,12 @@ export function renderWeChatHtml(markdownText, styleState, { liveLinks = false }
   )) : html);
   // Code that opens a line lines up with the text edge.
   const body = htmlBody.replace(/(<(?:p|li|td|th)\b[^>]*><code(?: data-code-fill="\w+")? style="margin: )0 2px;/g, '$10 2px 0 0;');
+  const englishAt = body.indexOf(ENGLISH_ARTICLE_START);
+  const articleHtml = englishAt >= 0
+    ? `${body.slice(0, englishAt)}${chineseNotesHtml}${chineseFootnotesHtml}${body.slice(englishAt)}${englishNotesHtml}${englishFootnotesHtml}`
+    : `${body}${chineseNotesHtml}${chineseFootnotesHtml}`;
   const openTag = plainMono(`<section id="wechat-article-root" data-tool="WeChat Markdown Studio" style="font-family: ${bodyFontCss}; font-size: ${fontSize}; line-height: ${lineHeight}; letter-spacing: ${letterSpacing}; color: ${ink}; overflow-wrap: anywhere;">`);
-  const readable = ensureReadableText(`${headerCardHtml}${body}${notesHtml}${footnotesHtml}${footerCardHtml}`, ink, authorMarkup ? markupKey : '');
+  const readable = ensureReadableText(`${headerCardHtml}${articleHtml}${footerCardHtml}`, ink, authorMarkup ? markupKey : '');
   const content = plainMono(authorMarkup ? readable.replaceAll(markupKey, '') : readable);
 
   return {

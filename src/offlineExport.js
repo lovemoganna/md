@@ -84,6 +84,7 @@ export async function exportOfflineArticle(source, title, customCss) {
   }
   article.querySelectorAll('[data-wechat-strip="true"]').forEach((node) => node.remove());
   restoreExternalLinks(article);
+  article.querySelectorAll('[data-english-start]').forEach((mark) => mark.remove());
   const assets = new Map();
   const getAsset = (path) => {
     const url = new URL(path, document.baseURI);

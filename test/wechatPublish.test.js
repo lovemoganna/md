@@ -110,6 +110,43 @@ test('footnote mode is not numbered a second time', () => {
   assert.equal(root.querySelectorAll('sup').length, 1);
 });
 
+const bilingual = [
+  '见注释[^馆藏]和[官方文档](https://example.com/docs)。',
+  '',
+  '[^馆藏]: 馆藏说明。',
+  '',
+  '<!-- english-translation -->',
+  '',
+  'See the note[^holdings] and the [official docs](https://example.com/other).',
+  '',
+  '[^holdings]: Holdings note.',
+].join('\n');
+
+test('copied bilingual links keep Chinese and English reference lists apart', () => {
+  const root = article(bilingual, { footnoteLinks: false });
+  appendExternalLinkReferences(root);
+  const lists = [...root.querySelectorAll('.article-footnotes')];
+  assert.equal(lists.length, 2);
+  assert.match(lists[0].textContent, /参考链接[\s\S]*官方文档[\s\S]*example\.com\/docs/);
+  assert.doesNotMatch(lists[0].textContent, /official docs|example\.com\/other/);
+  assert.match(lists[1].textContent, /References[\s\S]*official docs[\s\S]*example\.com\/other/);
+  assert.doesNotMatch(lists[1].textContent, /官方文档|example\.com\/docs/);
+  assert.equal(root.querySelector('[data-english-start]').previousElementSibling, lists[0]);
+  assert.deepEqual([...root.querySelectorAll('[data-link-note] + sup, a + sup')].map((mark) => mark.textContent), ['[1]', '[1]']);
+});
+
+test('restored bilingual links keep each language on its own address', () => {
+  const root = article(bilingual, { footnoteLinks: true });
+  restoreExternalLinks(root);
+  const hrefs = [...root.querySelectorAll('a[href]')].map((link) => [link.textContent.trim(), link.getAttribute('href')]);
+  assert.deepEqual(hrefs, [
+    ['官方文档', 'https://example.com/docs'],
+    ['https://example.com/docs', 'https://example.com/docs'],
+    ['official docs', 'https://example.com/other'],
+    ['https://example.com/other', 'https://example.com/other'],
+  ]);
+});
+
 test('list items do not inherit the justified text of the WeChat reader', () => {
   const root = article('- 网址：<https://example.org/a-long-address>\n- [x] 完成');
   for (const item of root.querySelectorAll('li')) assert.match(item.getAttribute('style'), /text-align: left/);

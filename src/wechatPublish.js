@@ -197,11 +197,25 @@ export function countPrivateImages(article) {
  * Number external links and list their full addresses at the end, because most
  * accounts cannot publish links that open outside WeChat.
  */
-export function appendExternalLinkReferences(article, style = {}) {
-  const mark = componentStyleValue(style, 'footnoteMark');
-  const listStyle = componentStyleValue(style, 'footnoteList');
+function articleNodes(article) {
+  const nodes = [];
+  const walk = (node) => {
+    nodes.push(node);
+    for (const child of node.children || []) walk(child);
+  };
+  walk(article);
+  return nodes;
+}
+
+const afterEnglishStart = (article, node) => {
+  const nodes = articleNodes(article);
+  const start = nodes.findIndex((item) => item.hasAttribute?.('data-english-start'));
+  return start >= 0 && nodes.indexOf(node) > start;
+};
+
+function collectLinkReferences(article, links, style, mark) {
   const references = new Map();
-  for (const link of article.querySelectorAll('a[href]')) {
+  for (const link of links) {
     const url = link.getAttribute('href');
     if (!isExternalLink(url) || link.textContent.trim() === url) continue;
 
@@ -215,15 +229,37 @@ export function appendExternalLinkReferences(article, style = {}) {
     marker.textContent = formatNoteNumber(references.get(url).number, mark);
     link.after(marker);
   }
-  if (!references.size) return null;
+  return [...references.values()];
+}
+
+export function appendExternalLinkReferences(article, style = {}) {
+  const mark = componentStyleValue(style, 'footnoteMark');
+  const listStyle = componentStyleValue(style, 'footnoteList');
+  const start = article.querySelector('[data-english-start]');
+  const links = [...article.querySelectorAll('a[href]')];
+  const chineseLinks = start ? links.filter((link) => !afterEnglishStart(article, link)) : links;
+  const englishLinks = start ? links.filter((link) => afterEnglishStart(article, link)) : [];
+  const chinese = collectLinkReferences(article, chineseLinks, style, mark);
+  const english = collectLinkReferences(article, englishLinks, style, mark);
+  if (!chinese.length && !english.length) return null;
   const themed = style.primaryColor
     ? { accent: resolveNoteColor(style), fontCss: resolveComponentFontCss('caption', style) }
     : {};
-  article.insertAdjacentHTML('beforeend', renderLinkReferences([...references.values()], {
+  const options = {
     ...themed, listStyle, mark, size: componentStyleValue(style, 'footnoteSize'),
     hint: componentStyleValue(style, 'footnoteHint') === 'show',
-  }));
-  return article.lastElementChild;
+  };
+  if (chinese.length) {
+    const html = renderLinkReferences(chinese, start ? { ...options, lang: 'zh' } : options);
+    if (start) start.insertAdjacentHTML('beforebegin', html);
+    else article.insertAdjacentHTML('beforeend', html);
+  }
+  if (english.length) {
+    article.insertAdjacentHTML('beforeend', renderLinkReferences(english, {
+      ...options, title: 'References', hintText: 'Press and hold the address to copy it, then open it in a browser.', lang: 'en',
+    }));
+  }
+  return article.querySelector('.article-footnotes');
 }
 
 /** Browsers can open links that WeChat cannot, so a web page gets them back. */
@@ -237,9 +273,19 @@ export function restoreExternalLinks(article) {
     return anchor;
   };
   const addresses = [...article.querySelectorAll('.article-footnotes p')].filter((block) => isExternalLink(block.textContent));
-  const urls = addresses.map((block) => block.textContent);
+  const urlsOf = (section) => [...(section?.querySelectorAll('p') || [])]
+    .filter((block) => isExternalLink(block.textContent))
+    .map((block) => block.textContent);
+  const fallbackUrls = addresses.map((block) => block.textContent);
+  const chineseSection = article.querySelector('.article-footnotes[data-article-lang="zh"]')
+    || [...article.querySelectorAll('.article-footnotes')].find((section) => !afterEnglishStart(article, section));
+  const englishSection = article.querySelector('.article-footnotes[data-article-lang="en"]')
+    || [...article.querySelectorAll('.article-footnotes')].find((section) => afterEnglishStart(article, section));
+  const chineseUrls = urlsOf(chineseSection);
+  const englishUrls = urlsOf(englishSection);
   for (const note of article.querySelectorAll('[data-link-note]')) {
     const written = note.textContent.trim();
+    const urls = afterEnglishStart(article, note) && englishUrls.length ? englishUrls : (chineseUrls.length ? chineseUrls : fallbackUrls);
     const url = urls[note.getAttribute('data-link-note') - 1]
       ?? (/^https?:\/\//i.test(written) ? written : `http://${written.replace(/^\/\//, '')}`);
     note.replaceWith(link(note, url));

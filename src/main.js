@@ -1491,10 +1491,14 @@ function buildWeChatCompatibleDomClone(sourceRootEl, { nativeCode = false } = {}
 
   prepareCodeCards(clone);
   const references = appendExternalLinkReferences(clone, state.style);
-  if (references) applyArticleScale(normalizedArticleScale(state.style.articleScale), references);
+  if (references) {
+    for (const section of clone.querySelectorAll('.article-footnotes')) {
+      applyArticleScale(normalizedArticleScale(state.style.articleScale), section);
+    }
+  }
   clone.querySelectorAll('[data-link-note]').forEach((link) => link.removeAttribute('data-link-note'));
   clone.querySelectorAll('[data-code-fill]').forEach((code) => code.removeAttribute('data-code-fill'));
-  clone.querySelectorAll('[data-page-break]').forEach((mark) => mark.remove());
+  clone.querySelectorAll('[data-page-break], [data-english-start]').forEach((mark) => mark.remove());
   clone.querySelectorAll('.article-image-missing[data-src]').forEach((note) => note.removeAttribute('data-src'));
 
   // 3. Wrap in outer section with doocs/md empty leading & trailing spacer <p> nodes

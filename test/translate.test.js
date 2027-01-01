@@ -166,6 +166,11 @@ test('the English section keeps the Chinese layout and its own labels', () => {
   assert.doesNotMatch(html, /Notes[\s\S]*\[注1\]/);
   assert.match(html, /参考链接[\s\S]*文档/);
   assert.match(html, /References[\s\S]*docs/);
+  assert.ok(html.indexOf('参考链接') < html.indexOf('Problem'));
+  assert.ok(html.indexOf('注释') < html.indexOf('Problem'));
+  assert.ok(html.indexOf('Problem') < html.indexOf('Notes'));
+  assert.ok(html.indexOf('Problem') < html.indexOf('References'));
+  assert.match(html, /data-english-start/);
   assert.deepEqual([...html.matchAll(/>(\d{2})<\/span>/g)].map((match) => match[1]), ['01', '01']);
 });
 
